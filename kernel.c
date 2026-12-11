@@ -476,7 +476,7 @@ static void run_app(const char* name){
     const char* d=f->data;
     if(streq(d,"APP:notes") || streq(name,"notes") || (slen(d)>10 && d[0]=='R'&&d[1]=='A'&&d[2]=='P'&&d[3]=='P'&&sstarts(d,"RAPP1\nname=notes"))){ puts("=== Notes ===\nЗаметка: "); struct File* nf=fs_find("note.txt"); puts(nf?nf->data:"(пусто)"); puts("\n"); }
     else if(streq(d,"APP:hello") || sstarts(d,"RAPP1\nname=hello")){ puts("Hello from RanD OS app!\n"); }
-    else if(streq(d,"APP:sysinfo") || sstarts(d,"RAPP1\nname=sysinfo")){ puts("RanD OS 3.7 (from scratch)\nCPU: x86 protected mode\nTicks: "); print_dec(ticks); puts("\nHeap used: "); print_dec((uint32_t)heap_used); puts(" bytes\n"); }
+    else if(streq(d,"APP:sysinfo") || sstarts(d,"RAPP1\nname=sysinfo")){ puts("RanD OS 3.8 (from scratch)\nCPU: x86 protected mode\nTicks: "); print_dec(ticks); puts("\nHeap used: "); print_dec((uint32_t)heap_used); puts(" bytes\n"); }
     else if(streq(d,"APP:calc") || sstarts(d,"RAPP1\nname=calc")){ puts("Calc demo: 2+2=4, 10*7=70\n"); }
     else if(sstarts(d,"RAPP1\nname=weather")){ puts("Weather: +18C cloudy (demo)\n"); }
     else if(sstarts(d,"RAPP1\nname=music")){ puts("Music app: use GUI key P for beep tune.\n"); }
@@ -661,16 +661,16 @@ static void gui_draw(){
         for(int x=0;x<SW;x++) FB[y*SW+x]=c;
     }
     /* desktop title */
-    drawstr(10,10,"RanD OS 3.7",15);
+    drawstr(10,10,"RanD OS 3.8",15);
     drawstr(10,20,"From scratch desktop",7);
 
     /* icons */
     struct {int x,y; const char* icon; const char* name;} icons[] = {
         {10,38,"PC","About"},{62,38,"ST","Settings"},{114,38,"WB","Browser"},{166,38,"FL","Files"},{218,38,"CL","Calc"},{270,38,"LK","Lock"},
         {10,98,"TM","Terminal"},{62,98,"NT","Network"},{114,98,"WT","Weather"},{166,98,"MU","Music"},{218,98,"CK","Clock"},{270,98,"HP","Help"},
-        {10,158,"AP","Store"},{62,158,"AI","AI"}
+        {10,158,"AP","Store"},{62,158,"AI","AI"},{114,158,"NT","Notes"},{166,158,"PT","Paint"},{218,158,"PH","Photos"}
     };
-    for(int i=0;i<14;i++){
+    for(int i=0;i<17;i++){
         int x=icons[i].x, y=icons[i].y;
         fillrect(x+4,y+2,32,24,15); drawrect(x+4,y+2,32,24,0);
         if(i==0){ fillrect(x+14,y+6,12,14,9); fillrect(x+16,y+8,8,3,11); fillrect(x+16,y+13,8,5,11); }
@@ -687,12 +687,15 @@ static void gui_draw(){
         else if(i==11){ fillrect(x+16,y+6,10,14,1); drawstr(x+18,y+8,"?",15); }
         else if(i==12){ fillrect(x+12,y+6,16,14,2); fillrect(x+14,y+8,12,10,10); drawstr(x+16,y+10,"A",0); }
         else if(i==13){ fillrect(x+12,y+6,16,14,5); drawstr(x+14,y+9,"AI",15); }
+        else if(i==14){ fillrect(x+12,y+6,16,14,15); drawrect(x+12,y+6,16,14,0); fillrect(x+14,y+9,10,1,1); fillrect(x+14,y+12,10,1,1); }
+        else if(i==15){ fillrect(x+12,y+6,16,14,15); drawrect(x+12,y+6,16,14,0); fillrect(x+14,y+14,3,4,6); fillrect(x+18,y+8,6,3,4); }
+        else if(i==16){ fillrect(x+12,y+6,16,14,11); drawrect(x+12,y+6,16,14,0); fillrect(x+14,y+10,4,4,10); fillrect(x+20,y+9,6,5,2); }
         drawstr(x-2,y+28,icons[i].name,15);
     }
 
     /* windows */
     if(gui_app==1){ draw_window(20,45,280,145,"Settings");
-        drawstr(30,68,"RanD OS 3.7 Settings",0);
+        drawstr(30,68,"RanD OS 3.8 Settings",0);
         drawstr(30,84,"Style (U):",0);
         drawstr(100,84, ui_style==0?"Windows":(ui_style==1?"Material You":"macOS"),1);
         drawstr(30,100,"Wallpaper (W):",0);
@@ -707,12 +710,12 @@ static void gui_draw(){
         fillrect(20,64,270,14,15); drawrect(20,64,270,14,0); drawstr(24,67,"https://randos.local/home",1);
         drawstr(24,84,"Welcome to RanD Browser",0);
         drawstr(24,100,"Home | News | Apps | About",1);
-        drawstr(24,118,"- RanD OS 3.7 desktop",0);
+        drawstr(24,118,"- RanD OS 3.8 desktop",0);
         drawstr(24,132,"- User account: ",0); drawstr(152,132,username,1);
         drawstr(24,148,"Real internet needs TCP/HTTP/DNS",4);
         drawstr(24,164,"(UI browser ready, net stack next)",8);
     } else if(gui_app==3){ draw_window(60,70,200,100,"About RanD OS");
-        drawstr(70,92,"RanD OS 3.7",0);
+        drawstr(70,92,"RanD OS 3.8",0);
         drawstr(70,108,"Built from scratch (no Linux)",0);
         drawstr(70,124,"Kernel: x86 VGA/PS2/ATA/NET",0);
         drawstr(70,140,"GUI: desktop + windows",0);
@@ -761,7 +764,7 @@ static void gui_draw(){
         drawstr(90,134,"PIT timer ticks",8);
         drawstr(90,150,"(RTC next step)",8);
     } else if(gui_app==11){ draw_window(20,45,280,145,"Help");
-        drawstr(30,68,"RanD OS 3.7 Help",0);
+        drawstr(30,68,"RanD OS 3.8 Help",0);
         drawstr(30,84,"Apps: About Settings Browser Files",0);
         drawstr(30,98,"Calc Lock Terminal Network Weather",0);
         drawstr(30,112,"Music Clock Help Store AI",0);
@@ -787,12 +790,32 @@ static void gui_draw(){
         drawstr(30,142,"Try terminal: ai help (next step)",8);
         drawstr(30,158,"Real local LLM: future step",4);
         drawstr(30,172,"For now: built-in assistant UI",8);
+    } else if(gui_app==14){ draw_window(35,55,250,130,"Notes");
+        drawstr(45,78,"Notes",0);
+        drawstr(45,96,"- Welcome to RanD OS!",1);
+        drawstr(45,112,"- Build apps with .rapp",1);
+        drawstr(45,128,"- GUI updates every week",1);
+        drawstr(45,148,"(edit via terminal: write note.txt ...)",8);
+        drawstr(45,164,"Saved notes in filesystem",8);
+    } else if(gui_app==15){ draw_window(30,50,260,140,"Paint");
+        drawstr(40,72,"Paint (demo)",0);
+        fillrect(40,88,240,90,15); drawrect(40,88,240,90,0);
+        fillrect(55,100,30,20,4); fillrect(95,110,40,25,2); fillrect(150,95,50,35,1);
+        drawstr(210,120,"RanD",4);
+        drawstr(40,182,"Simple paint canvas (demo)",8);
+    } else if(gui_app==16){ draw_window(30,50,260,140,"Photos");
+        drawstr(40,72,"Photos (demo)",0);
+        fillrect(45,90,70,45,11); fillrect(50,95,20,15,14); fillrect(45,120,70,15,2);
+        fillrect(125,90,70,45,9); fillrect(130,110,60,25,10); fillrect(145,95,10,10,14);
+        fillrect(205,90,65,45,6); fillrect(210,100,55,30,15);
+        drawstr(45,145,"Your gallery is empty (demo).",8);
+        drawstr(45,160,"Disk/file support: next step",8);
     }
 
     /* start menu */
     if(start_menu){
         fillrect(2,SH-170,130,148,7); drawrect(2,SH-170,130,148,0);
-        fillrect(3,SH-169,128,16,col_task()); drawstr(8,SH-165,"RanD OS 3.7",15);
+        fillrect(3,SH-169,128,16,col_task()); drawstr(8,SH-165,"RanD OS 3.8",15);
         drawstr(10,SH-146,"About",0);
         drawstr(10,SH-134,"Settings",0);
         drawstr(10,SH-122,"Browser",0);
@@ -815,7 +838,7 @@ static void gui_draw(){
     if(locked){
         for(int y=0;y<SH;y++) for(int x=0;x<SW;x++) FB[y*SW+x]=(uint8_t)((x+y)%2?1:0);
         fillrect(70,60,180,80,8); drawrect(70,60,180,80,15);
-        drawstr(120,72,"RanD OS 3.7",15);
+        drawstr(120,72,"RanD OS 3.8",15);
         drawstr(110,95,"Locked",14);
         drawstr(88,118,"Enter / click to unlock",7);
     }
@@ -854,6 +877,9 @@ static void gui_handle_click(void){
     if(gui_app==11 && in_close(mouse_x,mouse_y,20,45,280,145)){ gui_app=0; beep(440,1); gui_need_redraw=1; return; }
     if(gui_app==12 && in_close(mouse_x,mouse_y,25,45,270,145)){ gui_app=0; beep(440,1); gui_need_redraw=1; return; }
     if(gui_app==13 && in_close(mouse_x,mouse_y,20,40,280,150)){ gui_app=0; beep(440,1); gui_need_redraw=1; return; }
+    if(gui_app==14 && in_close(mouse_x,mouse_y,35,55,250,130)){ gui_app=0; beep(440,1); gui_need_redraw=1; return; }
+    if(gui_app==15 && in_close(mouse_x,mouse_y,30,50,260,140)){ gui_app=0; beep(440,1); gui_need_redraw=1; return; }
+    if(gui_app==16 && in_close(mouse_x,mouse_y,30,50,260,140)){ gui_app=0; beep(440,1); gui_need_redraw=1; return; }
 
     /* start menu */
     if(start_menu){
@@ -898,6 +924,9 @@ static void gui_handle_click(void){
     if(mouse_y>=158 && mouse_y<=188){
         if(mouse_x>=10 && mouse_x<=50){ gui_app=12; beep(660,1); }
         else if(mouse_x>=62 && mouse_x<=102){ gui_app=13; beep(660,1); }
+        else if(mouse_x>=114 && mouse_x<=154){ gui_app=14; beep(660,1); }
+        else if(mouse_x>=166 && mouse_x<=206){ gui_app=15; beep(660,1); }
+        else if(mouse_x>=218 && mouse_x<=258){ gui_app=16; beep(660,1); }
     }
     gui_need_redraw=1;
 }
@@ -925,7 +954,7 @@ void irq12_handler(void){
 static char linebuf[128]; static size_t llen=0;
 static void prompt(){ setcolor(10,0); puts("randos"); setcolor(7,0); puts("> "); }
 static void cmd_help(){
-    puts("RanD OS 3.7 (from scratch) команды:\n");
+    puts("RanD OS 3.8 (from scratch) команды:\n");
     puts("  help clear about ls cat write\n");
     puts("  apps install <name> run <name>\n");
     puts("  mem        - память (heap)\n");
@@ -936,7 +965,7 @@ static void cmd_help(){
     puts("  drivers    - драйверы\n");
     puts("  reboot     - перезагрузка\n");
 }
-static void cmd_about(){ puts("RanD OS 3.7 - ОС с нуля (без Linux).\nЯдро: x86, GDT/IDT/PIC, VGA, PS/2 mouse, PIT, heap, ATA PIO, shell, FS, GUI.\n"); }
+static void cmd_about(){ puts("RanD OS 3.8 - ОС с нуля (без Linux).\nЯдро: x86, GDT/IDT/PIC, VGA, PS/2 mouse, PIT, heap, ATA PIO, shell, FS, GUI.\n"); }
 static void cmd_browser(){ puts("RanD Browser (local pages):\n"); struct File* p=fs_find("home.page"); if(p) puts(p->data); else puts("home.page не найден"); puts("\n"); puts("Сетевой браузер: нужен драйвер NIC + TCP/IP/DNS/HTTP.\n"); }
 static void cmd_net(){ if(!net_ready) puts("Сетевой стек: есть код (RTL8139+ARP+IPv4+ICMP), но не инициализирован.\nВведите: netinit\n"); else { puts("Сетевой стек активен: RTL8139 + Ethernet + ARP + IPv4 + ICMP echo reply.\n"); cmd_ip(); } }
 static void cmd_drivers(){ puts("Драйверы:\n [ok] VGA text / VGA mode 13h GUI\n [ok] PIC+IDT+PIT\n [ok] PS/2 keyboard+mouse\n [ok] ATA PIO (read)\n [ok] RTL8139 NIC\n [ok] ARP/IPv4/ICMP/UDP/DNS/TCP (basic)\n [ok] HTTP GET demo (httpget)\n [todo] ATA write / FS на диске\n [todo] USB/WiFi/Audio mixer\n"); }
@@ -975,7 +1004,7 @@ static void exec_line(){
 
 void kernel_main(void){
     pic_remap(); idt_init(); setcolor(7,0); clear_scr();
-    setcolor(11,0); puts("RanD OS 3.7 (from scratch, no Linux)\n");
+    setcolor(11,0); puts("RanD OS 3.8 (from scratch, no Linux)\n");
     setcolor(7,0); puts("GDT/IDT/PIC | VGA | PS/2 | PIT | heap | ATA PIO | FS | shell | GUI\n");
     puts("Введите 'help'.\n\n");
     fs_write("readme.txt","RanD OS from scratch. help/ls/install/run/disk/mem",0);
@@ -1042,7 +1071,7 @@ void kernel_main(void){
                 else if(c=='u' || c=='U'){ ui_style=(ui_style+1)%3; beep(500,1); gui_need_redraw=1; }
                 else if(c=='w' || c=='W'){ wallpaper=(wallpaper+1)%3; beep(600,1); gui_need_redraw=1; }
                 else if(c=='l' || c=='L'){ locked=1; beep(220,2); gui_need_redraw=1; }
-                else if(c=='t' || c=='T'){ vga_set_mode3(); setcolor(7,0); clear_scr(); puts("RanD OS 3.7 shell. 'gui' чтобы вернуться в рабочий стол.\n"); prompt(); }
+                else if(c=='t' || c=='T'){ vga_set_mode3(); setcolor(7,0); clear_scr(); puts("RanD OS 3.8 shell. 'gui' чтобы вернуться в рабочий стол.\n"); prompt(); }
             }
             if(gui_need_redraw){ gui_draw(); gui_need_redraw=0; }
         } else {
