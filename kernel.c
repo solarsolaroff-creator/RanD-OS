@@ -317,7 +317,7 @@ static int gfx_mode = 0;
 static int mouse_x=160, mouse_y=100;
 static int mouse_btn=0;
 static int gui_need_redraw=1;
-static inline void putpx(int x,int y,uint8_t c){ if(x>=0&&x<SW&&y>=0&&y<SH) FB[y*SW+(SW-1-x)]=c; }
+static inline void putpx(int x,int y,uint8_t c){ if(x>=0&&x<SW&&y>=0&&y<SH) FB[y*SW+x]=c; }
 static void fillrect(int x,int y,int w,int h,uint8_t c){ for(int yy=y; yy<y+h; yy++) for(int xx=x; xx<x+w; xx++) putpx(xx,yy,c); }
 static void drawrect(int x,int y,int w,int h,uint8_t c){ for(int xx=x; xx<x+w; xx++){ putpx(xx,y,c); putpx(xx,y+h-1,c);} for(int yy=y; yy<y+h; yy++){ putpx(x,yy,c); putpx(x+w-1,yy,c);} }
 static const uint8_t font8x8[96][8] = {{0,0,0,0,0,0,0,0},{0x18,0x3C,0x3C,0x18,0x18,0,0x18,0},{0x36,0x36,0,0,0,0,0,0},{0x36,0x7F,0x36,0x36,0x7F,0x36,0,0},{0x0C,0x3E,0x03,0x1E,0x30,0x1F,0x0C,0},{0,0x63,0x33,0x18,0x0C,0x66,0x63,0},{0x1C,0x36,0x1C,0x6E,0x3B,0x33,0x6E,0},{0x06,0x06,0x03,0,0,0,0,0},{0x18,0x0C,0x06,0x06,0x06,0x0C,0x18,0},{0x06,0x0C,0x18,0x18,0x18,0x0C,0x06,0},{0,0x66,0x3C,0xFF,0x3C,0x66,0,0},{0,0x0C,0x0C,0x3F,0x0C,0x0C,0,0},{0,0,0,0,0,0x0C,0x0C,0x06},{0,0,0,0x3F,0,0,0,0},{0,0,0,0,0,0x0C,0x0C,0},{0x60,0x30,0x18,0x0C,0x06,0x03,0x01,0},
@@ -336,6 +336,9 @@ static int theme_id=0; /* 0 blue 1 dark 2 green */
 static int ui_style=0; /* 0 Windows 1 Material 2 macOS */
 static int wallpaper=0; /* 0 gradient 1 solid 2 sunset */
 static char calc_buf[24] = "2+2*2=6";
+static char username[20] = "user";
+static int username_len = 4;
+static int setup_done = 0;
 static void beep(uint32_t freq, uint32_t dur){
     if(freq==0) return;
     uint32_t div=1193180/freq;
@@ -400,6 +403,22 @@ static void draw_window(int x,int y,int w,int h,const char* title){
 static int in_close(int mx,int my,int x,int y,int w,int h){ return mx>=x+w-18 && mx<x+w-3 && my>=y+3 && my<y+15; }
 
 static void gui_draw(){
+    if(!setup_done){
+        fillrect(0,0,SW,SH,1);
+        fillrect(40,40,240,120,7); drawrect(40,40,240,120,0);
+        fillrect(41,41,238,16,1); drawstr(48,45,"RanD OS 3.3 Setup",15);
+        drawstr(56,70,"Create user",0);
+        drawstr(56,90,"Name:",0);
+        fillrect(100,88,140,12,15); drawrect(100,88,140,12,0);
+        drawstr(104,90,username,0);
+        drawstr(56,112,"Type name, Enter to continue",8);
+        drawstr(56,132,"Welcome to RanD OS",1);
+        /* mouse cursor */
+        for(int i=0;i<9;i++){ putpx(mouse_x+i,mouse_y+i,15); if(i<8) putpx(mouse_x+i+1,mouse_y+i,0); }
+        for(int i=0;i<9;i++){ putpx(mouse_x,mouse_y+i,15); if(i<8) putpx(mouse_x+1,mouse_y+i,0); }
+        for(int i=0;i<5;i++){ putpx(mouse_x+i,mouse_y+8,15); }
+        return;
+    }
     /* wallpaper */
     for(int y=0;y<SH-22;y++){
         uint8_t c;
@@ -451,13 +470,14 @@ static void gui_draw(){
         drawstr(30,148,"Keys: U style, W wallpaper, L lock",0);
         drawstr(30,164,"Network: T -> netinit",0);
         drawstr(30,176,"Changes apply instantly",4);
-    } else if(gui_app==2){ draw_window(25,50,270,130,"Browser");
-        drawstr(35,72,"RanD Browser (local mode)",0);
-        drawstr(35,90,"https://randos.local/home",1);
-        drawstr(35,108,"Welcome to RanD OS 3.0!",0);
-        drawstr(35,124,"- New desktop UI",0);
-        drawstr(35,140,"- Lock screen, sounds, themes",0);
-        drawstr(35,156,"Real web needs TCP/HTTP stack",4);
+    } else if(gui_app==2){ draw_window(15,45,290,145,"RanD Browser");
+        fillrect(20,64,270,14,15); drawrect(20,64,270,14,0); drawstr(24,67,"https://randos.local/home",1);
+        drawstr(24,84,"Welcome to RanD Browser",0);
+        drawstr(24,100,"Home | News | Apps | About",1);
+        drawstr(24,118,"- RanD OS 3.3 desktop",0);
+        drawstr(24,132,"- User account: ",0); drawstr(152,132,username,1);
+        drawstr(24,148,"Real internet needs TCP/HTTP/DNS",4);
+        drawstr(24,164,"(UI browser ready, net stack next)",8);
     } else if(gui_app==3){ draw_window(60,70,200,100,"About RanD OS");
         drawstr(70,92,"RanD OS 3.0",0);
         drawstr(70,108,"Built from scratch (no Linux)",0);
@@ -538,7 +558,7 @@ static void gui_draw(){
     fillrect(0,SH-22,SW,22,col_task());
     fillrect(3,SH-19,46,16,theme_id==1?7:2); drawrect(3,SH-19,46,16,15); drawstr(8,SH-15,"Start",15);
     if(gui_app>0) { fillrect(54,SH-19,70,16,7); drawrect(54,SH-19,70,16,0); drawstr(58,SH-15,"Window",0); }
-    drawstr(SW-70,SH-15,"RanD OS 3.0",15);
+    drawstr(SW-90,SH-15,username,15); drawstr(SW-40,SH-15,"3.3",15);
 
     /* lock screen */
     if(locked){
@@ -632,7 +652,7 @@ void irq12_handler(void){
         int dx = mouse_packet[1]; int dy = mouse_packet[2];
         if(mouse_packet[0]&0x10) dx |= 0xFFFFFF00;
         if(mouse_packet[0]&0x20) dy |= 0xFFFFFF00;
-        mouse_x -= dx; mouse_y -= dy;
+        mouse_x += dx; mouse_y -= dy;
         if(mouse_x<0) mouse_x=0; if(mouse_x>SW-1) mouse_x=SW-1;
         if(mouse_y<0) mouse_y=0; if(mouse_y>SH-1) mouse_y=SH-1;
         int btn = mouse_packet[0]&1;
@@ -711,6 +731,12 @@ void kernel_main(void){
         if(gfx_mode){
             char c;
             while(kpop(&c)){
+                if(!setup_done){
+                    if(c=='\n'){ if(username_len==0){ scpy(username,"user"); username_len=4; } setup_done=1; beep(660,2); gui_need_redraw=1; }
+                    else if(c=='\b'){ if(username_len>0){ username_len--; username[username_len]=0; gui_need_redraw=1; } }
+                    else if((unsigned char)c>=32 && (unsigned char)c<=126 && username_len<18){ username[username_len++]=c; username[username_len]=0; gui_need_redraw=1; }
+                    continue;
+                }
                 if(locked){ if(c=='\n' || c==' ' || c==27){ locked=0; beep(880,2); gui_need_redraw=1; } continue; }
                 if(c==27){ start_menu=0; gui_app=0; gui_need_redraw=1; }
                 else if(c=='1'){ gui_app=3; beep(660,1); gui_need_redraw=1; }
