@@ -20,7 +20,12 @@ jobs:
 
       - name: Build kernel (from scratch, x86)
         run: |
-          make clang
+          mkdir -p build
+          clang --version
+          clang -target i686-unknown-elf -c boot.s -o build/boot.o
+          clang -target i686-unknown-elf -ffreestanding -O2 -Wall -Wextra -c kernel.c -o build/kernel.o
+          ld.lld -m elf_i386 -T linker.ld -nostdlib -o build/randos.bin build/boot.o build/kernel.o
+          ls -lh build/randos.bin
 
       - name: Upload randos.bin
         uses: actions/upload-artifact@v4
