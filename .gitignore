@@ -1,0 +1,9 @@
+/dist/
+/build/all.c
+/build/all.o
+/build/boot.o
+/build/kernel.o
+/build/boot_asm.h
+/build/link.py
+/linux/dist/
+/linux/packages/build/

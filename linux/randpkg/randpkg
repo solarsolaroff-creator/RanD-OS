@@ -1,0 +1,266 @@
+#!/bin/sh
+# randpkg - пакетный менеджер RanD OS
+# Формат пакета: <name>-<version>.randpkg.tar.gz
+# Внутри: PKGINFO (key=value), files/ (дерево файлов)
+
+set -eu
+
+RANDOS_ROOT="${RANDOS_ROOT:-/}"
+DB_DIR="${RANDOS_ROOT%/}/var/lib/randpkg"
+INSTALLED_DB="$DB_DIR/installed"
+CACHE_DIR="${RANDOS_ROOT%/}/var/cache/randpkg"
+REPO_DIR="${RANDPKG_REPO:-${RANDOS_ROOT:-}/usr/share/randos/repo}"
+REPO_INDEX="$REPO_DIR/index.tsv"
+
+usage() {
+    cat <<'EOF'
+randpkg - пакетный менеджер RanD OS
+
+Команды:
+  randpkg update                 Обновить индекс пакетов
+  randpkg list                   Показать доступные пакеты
+  randpkg search <запрос>        Найти пакет
+  randpkg info <имя>             Информация о пакете
+  randpkg install <имя|файл>     Установить пакет
+  randpkg remove <имя>           Удалить пакет
+  randpkg installed              Список установленных пакетов
+
+Переменные окружения:
+  RANDOS_ROOT   Корень системы (по умолчанию /)
+  RANDPKG_REPO  Путь к локальному репозиторию
+EOF
+}
+
+ensure_dirs() {
+    mkdir -p "$DB_DIR" "$CACHE_DIR"
+    touch "$INSTALLED_DB"
+}
+
+log() { printf '%s\n' "randpkg: $*"; }
+err() { printf '%s\n' "randpkg: ошибка: $*" >&2; }
+
+pkg_field() {
+    # pkg_field <file> <key>
+    grep "^$2=" "$1" 2>/dev/null | head -n1 | cut -d= -f2- || true
+}
+
+is_installed() {
+    grep -q "^$1	" "$INSTALLED_DB" 2>/dev/null
+}
+
+installed_version() {
+    grep "^$1	" "$INSTALLED_DB" 2>/dev/null | head -n1 | cut -f2 || true
+}
+
+index_lookup() {
+    # returns line: name\tversion\tdesc\tfilename
+    [ -f "$REPO_INDEX" ] || return 1
+    grep "^$1	" "$REPO_INDEX" | head -n1
+}
+
+cmd_update() {
+    ensure_dirs
+    if [ ! -f "$REPO_INDEX" ]; then
+        err "индекс не найден: $REPO_INDEX"
+        err "укажите RANDPKG_REPO или поместите index.tsv в $REPO_DIR"
+        return 1
+    fi
+    count=$(grep -c '^[^#]' "$REPO_INDEX" 2>/dev/null || echo 0)
+    log "индекс обновлён: $count пакет(ов) доступно ($REPO_INDEX)"
+}
+
+cmd_list() {
+    ensure_dirs
+    if [ ! -f "$REPO_INDEX" ]; then
+        err "нет индекса. Запустите: randpkg update"
+        return 1
+    fi
+    printf "%-16s %-10s %s\n" "ИМЯ" "ВЕРСИЯ" "ОПИСАНИЕ"
+    printf "%-16s %-10s %s\n" "----------------" "----------" "------------------------------"
+    while IFS='	' read -r name ver desc file; do
+        [ -n "${name:-}" ] || continue
+        case "$name" in \#*) continue ;; esac
+        mark=" "
+        if is_installed "$name"; then mark="*"; fi
+        printf "%s %-15s %-10s %s\n" "$mark" "$name" "$ver" "$desc"
+    done < "$REPO_INDEX"
+    echo
+    echo "* = установлено"
+}
+
+cmd_search() {
+    [ $# -ge 1 ] || { err "укажите запрос"; return 1; }
+    q="$1"
+    [ -f "$REPO_INDEX" ] || { err "нет индекса"; return 1; }
+    printf "%-16s %-10s %s\n" "ИМЯ" "ВЕРСИЯ" "ОПИСАНИЕ"
+    while IFS='	' read -r name ver desc file; do
+        [ -n "${name:-}" ] || continue
+        case "$name" in \#*) continue ;; esac
+        case "$name $desc" in *"$q"*)
+            printf "%-16s %-10s %s\n" "$name" "$ver" "$desc"
+            ;;
+        esac
+    done < "$REPO_INDEX"
+}
+
+cmd_info() {
+    [ $# -ge 1 ] || { err "укажите имя пакета"; return 1; }
+    name="$1"
+    line=$(index_lookup "$name" || true)
+    if [ -z "$line" ]; then
+        err "пакет не найден: $name"
+        return 1
+    fi
+    ver=$(printf '%s\n' "$line" | cut -f2)
+    desc=$(printf '%s\n' "$line" | cut -f3)
+    file=$(printf '%s\n' "$line" | cut -f4)
+    echo "Имя:        $name"
+    echo "Версия:     $ver"
+    echo "Описание:   $desc"
+    echo "Файл:       $file"
+    if is_installed "$name"; then
+        echo "Статус:     установлен ($(installed_version "$name"))"
+    else
+        echo "Статус:     не установлен"
+    fi
+}
+
+install_from_file() {
+    pkgfile="$1"
+    [ -f "$pkgfile" ] || { err "файл не найден: $pkgfile"; return 1; }
+    ensure_dirs
+
+    tmp="$CACHE_DIR/unpack.$$"
+    rm -rf "$tmp"
+    mkdir -p "$tmp"
+    tar -xzf "$pkgfile" -C "$tmp"
+
+    if [ ! -f "$tmp/PKGINFO" ]; then
+        err "в пакете нет PKGINFO"
+        rm -rf "$tmp"
+        return 1
+    fi
+
+    name=$(pkg_field "$tmp/PKGINFO" name)
+    ver=$(pkg_field "$tmp/PKGINFO" version)
+    desc=$(pkg_field "$tmp/PKGINFO" description)
+
+    [ -n "$name" ] || { err "PKGINFO: нет name"; rm -rf "$tmp"; return 1; }
+    [ -n "$ver" ] || ver="0.0"
+
+    if is_installed "$name"; then
+        log "$name уже установлен ($(installed_version "$name")), переустанавливаю..."
+        cmd_remove "$name" >/dev/null 2>&1 || true
+    fi
+
+    log "установка $name $ver..."
+
+    # Copy files
+    if [ -d "$tmp/files" ]; then
+        (cd "$tmp/files" && tar -cf - .) | (cd "${RANDOS_ROOT%/}/" && tar -xf -)
+    fi
+
+    # Record installed files
+    mkdir -p "$DB_DIR/files"
+    if [ -d "$tmp/files" ]; then
+        (cd "$tmp/files" && find . -type f -o -type l | sed 's#^\./#/#') > "$DB_DIR/files/$name.list"
+    else
+        : > "$DB_DIR/files/$name.list"
+    fi
+
+    # Update DB
+    grep -v "^$name	" "$INSTALLED_DB" > "$INSTALLED_DB.tmp" 2>/dev/null || true
+    printf '%s\t%s\t%s\n' "$name" "$ver" "$desc" >> "$INSTALLED_DB.tmp"
+    mv "$INSTALLED_DB.tmp" "$INSTALLED_DB"
+
+    # Run post-install hook if present
+    if [ -f "$tmp/post_install.sh" ]; then
+        sh "$tmp/post_install.sh" "$RANDOS_ROOT" || log "предупреждение: post_install.sh вернул ошибку"
+    fi
+
+    rm -rf "$tmp"
+    log "$name $ver установлен"
+}
+
+cmd_install() {
+    [ $# -ge 1 ] || { err "укажите имя пакета или путь к файлу"; return 1; }
+    target="$1"
+
+    # If it's a file path
+    if [ -f "$target" ]; then
+        install_from_file "$target"
+        return
+    fi
+
+    # Look up in repo
+    line=$(index_lookup "$target" || true)
+    if [ -z "$line" ]; then
+        err "пакет не найден в индексе: $target"
+        err "попробуйте: randpkg search $target"
+        return 1
+    fi
+    file=$(printf '%s\n' "$line" | cut -f4)
+    pkgpath="$REPO_DIR/$file"
+    if [ ! -f "$pkgpath" ]; then
+        err "файл пакета не найден: $pkgpath"
+        return 1
+    fi
+    install_from_file "$pkgpath"
+}
+
+cmd_remove() {
+    [ $# -ge 1 ] || { err "укажите имя пакета"; return 1; }
+    name="$1"
+    ensure_dirs
+    if ! is_installed "$name"; then
+        err "$name не установлен"
+        return 1
+    fi
+
+    log "удаление $name..."
+    if [ -f "$DB_DIR/files/$name.list" ]; then
+        while IFS= read -r f; do
+            [ -n "$f" ] || continue
+            target="${RANDOS_ROOT%/}$f"
+            if [ -f "$target" ] || [ -L "$target" ]; then
+                rm -f "$target"
+            fi
+        done < "$DB_DIR/files/$name.list"
+        rm -f "$DB_DIR/files/$name.list"
+    fi
+
+    grep -v "^$name	" "$INSTALLED_DB" > "$INSTALLED_DB.tmp" 2>/dev/null || true
+    mv "$INSTALLED_DB.tmp" "$INSTALLED_DB"
+    log "$name удалён"
+}
+
+cmd_installed() {
+    ensure_dirs
+    if [ ! -s "$INSTALLED_DB" ]; then
+        echo "(нет установленных пакетов)"
+        return
+    fi
+    printf "%-16s %-10s %s\n" "ИМЯ" "ВЕРСИЯ" "ОПИСАНИЕ"
+    while IFS='	' read -r name ver desc; do
+        [ -n "${name:-}" ] || continue
+        printf "%-16s %-10s %s\n" "$name" "$ver" "$desc"
+    done < "$INSTALLED_DB"
+}
+
+main() {
+    cmd="${1:-help}"
+    shift || true
+    case "$cmd" in
+        update)    cmd_update "$@" ;;
+        list)      cmd_list "$@" ;;
+        search)    cmd_search "$@" ;;
+        info)      cmd_info "$@" ;;
+        install)   cmd_install "$@" ;;
+        remove|uninstall) cmd_remove "$@" ;;
+        installed) cmd_installed "$@" ;;
+        help|-h|--help) usage ;;
+        *) err "неизвестная команда: $cmd"; usage; return 1 ;;
+    esac
+}
+
+main "$@"

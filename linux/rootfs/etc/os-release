@@ -1,0 +1,7 @@
+NAME="RanD OS"
+PRETTY_NAME="RanD OS 1.0"
+ID=randos
+ID_LIKE=alpine
+VERSION_ID=1.0
+HOME_URL="https://randos.local"
+BUG_REPORT_URL="https://randos.local/issues"

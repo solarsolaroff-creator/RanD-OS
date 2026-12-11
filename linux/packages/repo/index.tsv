@@ -1,0 +1,6 @@
+#name	version	description	filename
+hello-randos	1.0	Тестовый пакет RanD OS	hello-randos-1.0.randpkg.tar.gz
+randos-fetch	1.0	Информация о системе RanD OS	randos-fetch-1.0.randpkg.tar.gz
+randos-browser	1.0	Лаунчер реального браузера	randos-browser-1.0.randpkg.tar.gz
+randos-notes	1.0	Простые заметки в терминале	randos-notes-1.0.randpkg.tar.gz
+randos-netinfo	1.0	Сетевая информация	randos-netinfo-1.0.randpkg.tar.gz

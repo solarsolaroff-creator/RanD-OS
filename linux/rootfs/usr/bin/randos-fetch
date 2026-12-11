@@ -1,0 +1,28 @@
+#!/bin/sh
+# RanD OS system info
+. "${RANDOS_ROOT:-}/etc/os-release" 2>/dev/null || true
+
+echo "  ____             ____     ___  ____  "
+echo " |  _ \ __ _ _ __ |  _ \   / _ \/ ___| "
+echo " | |_) / _\` | '_ \| | | | | | | \___ \ "
+echo " |  _ < (_| | | | | |_| | | |_| |___) |"
+echo " |_| \_\__,_|_| |_|____/   \___/|____/ "
+echo
+echo "OS:       ${PRETTY_NAME:-RanD OS}"
+echo "Kernel:   $(uname -srmo 2>/dev/null || uname -a)"
+echo "Host:     $(hostname 2>/dev/null || echo unknown)"
+echo "Uptime:   $(uptime 2>/dev/null || echo unknown)"
+echo "Shell:    ${SHELL:-/bin/sh}"
+echo "Memory:"
+free -h 2>/dev/null || echo "  (нет free)"
+echo "Disks:"
+df -h 2>/dev/null | head -10 || echo "  (нет df)"
+echo "Network:"
+ip -brief addr 2>/dev/null || ifconfig 2>/dev/null | head -10 || echo "  (нет ip/ifconfig)"
+echo "Packages (randpkg):"
+if [ -f ${RANDOS_ROOT:-}/var/lib/randpkg/installed ]; then
+    c=$(grep -c '	' ${RANDOS_ROOT:-}/var/lib/randpkg/installed 2>/dev/null || echo 0)
+    echo "  установлено: $c"
+else
+    echo "  установлено: 0"
+fi

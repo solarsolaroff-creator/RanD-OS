@@ -1,0 +1,54 @@
+#!/bin/sh
+# RanD OS browser launcher (реальный браузер, если установлен)
+set -eu
+
+CONF="${RANDOS_ROOT:-}/etc/randos/randos.conf"
+[ -f "$CONF" ] && . "$CONF"
+
+BROWSER_PREF="${RANDOS_BROWSER:-auto}"
+URL="${1:-https://example.com}"
+
+try_run() {
+    cmd="$1"
+    shift
+    if command -v "$cmd" >/dev/null 2>&1; then
+        echo "Запуск: $cmd $*"
+        exec "$cmd" "$@"
+    fi
+    return 1
+}
+
+launch_auto() {
+    try_run firefox "$URL" || true
+    try_run chromium-browser "$URL" || true
+    try_run chromium "$URL" || true
+    try_run netsurf-gtk "$URL" || true
+    try_run dillo "$URL" || true
+    try_run links -g "$URL" || true
+    try_run links "$URL" || true
+    try_run lynx "$URL" || true
+    try_run w3m "$URL" || true
+    return 1
+}
+
+case "$BROWSER_PREF" in
+    auto)
+        launch_auto || true
+        ;;
+    *)
+        if command -v "$BROWSER_PREF" >/dev/null 2>&1; then
+            exec "$BROWSER_PREF" "$URL"
+        fi
+        echo "Браузер '$BROWSER_PREF' не найден, пробую авто..."
+        launch_auto || true
+        ;;
+esac
+
+echo
+echo "Не найден ни один браузер."
+echo "Установите один из вариантов:"
+echo "  apk add firefox-esr          (графический, тяжёлый)"
+echo "  apk add netsurf              (лёгкий графический)"
+echo "  apk add links lynx w3m       (текстовые)"
+echo "Или через randpkg: randpkg install randos-browser-links"
+exit 1
