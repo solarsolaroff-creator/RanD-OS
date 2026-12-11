@@ -128,6 +128,150 @@ static int net_ready=0;
 static uint8_t my_ip[4] = {10,0,2,15};
 static uint8_t gw_ip[4] = {10,0,2,2};
 static uint8_t netmask[4] = {255,255,255,0};
+static void rtl_poll(void);
+static uint16_t csum16(const uint8_t* d, size_t len);
+static void rtl_send(const uint8_t* data, size_t len);
+static uint8_t dns_ip[4] = {10,0,2,3};
+static uint16_t ip_ident = 1;
+
+static void net_send_ipv4(const uint8_t* dst_ip, uint8_t proto, const uint8_t* payload, size_t plen){
+    uint8_t f[1536]; if(plen+34>sizeof(f)) return;
+    /* ethernet broadcast for simplicity (gateway/arp cache omitted) */
+    for(int i=0;i<6;i++){ f[i]=0xFF; f[6+i]=rtl_mac[i]; }
+    f[12]=0x08; f[13]=0x00;
+    uint8_t* ip=f+14;
+    for(int i=0;i<20;i++) ip[i]=0;
+    ip[0]=0x45; ip[1]=0x00;
+    uint16_t total=(uint16_t)(20+plen);
+    ip[2]=total>>8; ip[3]=total&0xFF;
+    ip[4]=ip_ident>>8; ip[5]=ip_ident&0xFF; ip_ident++;
+    ip[8]=64; ip[9]=proto;
+    for(int i=0;i<4;i++){ ip[12+i]=my_ip[i]; ip[16+i]=dst_ip[i]; }
+    uint16_t cs=csum16(ip,20); ip[10]=cs>>8; ip[11]=cs&0xFF;
+    for(size_t i=0;i<plen;i++) f[34+i]=payload[i];
+    rtl_send(f, 14+20+plen);
+}
+
+static void net_send_udp(const uint8_t* dst_ip, uint16_t src_port, uint16_t dst_port, const uint8_t* data, size_t len){
+    uint8_t pkt[1400]; if(len+8>sizeof(pkt)) return;
+    pkt[0]=src_port>>8; pkt[1]=src_port&0xFF;
+    pkt[2]=dst_port>>8; pkt[3]=dst_port&0xFF;
+    uint16_t udplen=(uint16_t)(8+len);
+    pkt[4]=udplen>>8; pkt[5]=udplen&0xFF;
+    pkt[6]=0; pkt[7]=0; /* checksum optional */
+    for(size_t i=0;i<len;i++) pkt[8+i]=data[i];
+    net_send_ipv4(dst_ip,17,pkt,udplen);
+}
+
+static volatile int dns_done=0;
+static uint8_t dns_result_ip[4]={0,0,0,0};
+static void net_handle_dns(const uint8_t* data, size_t len){
+    if(len<12) return;
+    /* very minimal: parse first A answer */
+    size_t i=12;
+    while(i<len && data[i]!=0){ i += data[i]+1; }
+    i += 5; /* null + type + class */
+    while(i+12 <= len){
+        if((data[i]&0xC0)==0xC0) i+=2; else { while(i<len && data[i]!=0) i+=data[i]+1; i++; }
+        if(i+10>len) break;
+        uint16_t type=(data[i]<<8)|data[i+1];
+        uint16_t rdlen=(data[i+8]<<8)|data[i+9];
+        i+=10;
+        if(type==1 && rdlen==4 && i+4<=len){ for(int k=0;k<4;k++) dns_result_ip[k]=data[i+k]; dns_done=1; return; }
+        i+=rdlen;
+    }
+}
+
+static void net_send_dns_query(const char* name){
+    uint8_t pkt[256]; size_t n=0;
+    pkt[n++]=0x12; pkt[n++]=0x34; /* id */
+    pkt[n++]=0x01; pkt[n++]=0x00; /* flags */
+    pkt[n++]=0x00; pkt[n++]=0x01; /* qdcount */
+    pkt[n++]=0;pkt[n++]=0; pkt[n++]=0;pkt[n++]=0; pkt[n++]=0;pkt[n++]=0;
+    /* qname */
+    const char* p=name; while(*p){
+        const char* dot=p; while(*dot && *dot!='.') dot++;
+        size_t lab=(size_t)(dot-p); if(lab>63) lab=63;
+        pkt[n++]=(uint8_t)lab;
+        for(size_t k=0;k<lab;k++) pkt[n++]=(uint8_t)p[k];
+        if(*dot=='.') p=dot+1; else p=dot;
+    }
+    pkt[n++]=0; pkt[n++]=0; pkt[n++]=1; pkt[n++]=0; pkt[n++]=1;
+    dns_done=0;
+    net_send_udp(dns_ip, 12345, 53, pkt, n);
+}
+
+static volatile int http_done=0;
+static char http_buf[512];
+static size_t http_len=0;
+static uint32_t tcp_seq=1000;
+static uint32_t tcp_ack=0;
+static int tcp_state=0; /* 0 none 1 syn 2 established 3 fin */
+static uint16_t tcp_sport=40000;
+static uint8_t tcp_dst_ip[4];
+
+static void net_send_tcp(uint8_t flags, const uint8_t* data, size_t len){
+    uint8_t pkt[1400]; if(len+20>sizeof(pkt)) return;
+    pkt[0]=tcp_sport>>8; pkt[1]=tcp_sport&0xFF;
+    pkt[2]=0; pkt[3]=80; /* dst 80 */
+    pkt[4]=(tcp_seq>>24)&0xFF; pkt[5]=(tcp_seq>>16)&0xFF; pkt[6]=(tcp_seq>>8)&0xFF; pkt[7]=tcp_seq&0xFF;
+    pkt[8]=(tcp_ack>>24)&0xFF; pkt[9]=(tcp_ack>>16)&0xFF; pkt[10]=(tcp_ack>>8)&0xFF; pkt[11]=tcp_ack&0xFF;
+    pkt[12]=0x50; pkt[13]=flags; pkt[14]=0x20; pkt[15]=0x00; pkt[16]=0; pkt[17]=0; pkt[18]=0; pkt[19]=0;
+    for(size_t i=0;i<len;i++) pkt[20+i]=data[i];
+    /* checksum (pseudo header) */
+    uint8_t ph[1600]; size_t p=0;
+    for(int i=0;i<4;i++) ph[p++]=my_ip[i];
+    for(int i=0;i<4;i++) ph[p++]=tcp_dst_ip[i];
+    ph[p++]=0; ph[p++]=6; uint16_t tcp_len=(uint16_t)(20+len); ph[p++]=tcp_len>>8; ph[p++]=tcp_len&0xFF;
+    for(size_t i=0;i<20+len;i++) ph[p++]=pkt[i];
+    uint16_t cs=csum16(ph,p); pkt[16]=cs>>8; pkt[17]=cs&0xFF;
+    net_send_ipv4(tcp_dst_ip,6,pkt,20+len);
+}
+
+static void net_handle_tcp(const uint8_t* ip, size_t ip_len, const uint8_t* src_ip){
+    (void)src_ip;
+    uint8_t ihl=(uint8_t)((ip[0]&0x0F)*4);
+    if(ip_len < ihl+20) return;
+    const uint8_t* tcp = ip+ihl;
+    uint16_t sport=(tcp[0]<<8)|tcp[1];
+    uint16_t dport=(tcp[2]<<8)|tcp[3];
+    uint32_t seq=(tcp[4]<<24)|(tcp[5]<<16)|(tcp[6]<<8)|tcp[7];
+    uint32_t ack=(tcp[8]<<24)|(tcp[9]<<16)|(tcp[10]<<8)|tcp[11];
+    uint8_t flags=tcp[13];
+    uint8_t doff=(tcp[12]>>4)*4;
+    if(dport!=tcp_sport || sport!=80) return;
+    size_t data_len = ip_len - ihl - doff;
+    const uint8_t* data = tcp+doff;
+    if((flags&0x12)==0x12 && tcp_state==1){ /* SYN-ACK */
+        tcp_ack = seq+1; tcp_seq = ack; tcp_state=2;
+        net_send_tcp(0x10,0,0); /* ACK */
+        const char* req = "GET / HTTP/1.0\r\nHost: example.com\r\n\r\n";
+        size_t rl=slen(req);
+        net_send_tcp(0x18,(const uint8_t*)req,rl); /* PSH ACK */
+        tcp_seq += rl;
+    } else if(tcp_state==2 && data_len>0){
+        size_t can = sizeof(http_buf)-1-http_len; if(data_len<can) can=data_len;
+        for(size_t i=0;i<can;i++) http_buf[http_len++]= (char)data[i];
+        http_buf[http_len]=0;
+        tcp_ack = seq + (uint32_t)data_len;
+        net_send_tcp(0x10,0,0);
+        http_done=1;
+    } else if((flags&0x01) && tcp_state>=2){ /* FIN */
+        tcp_ack = seq+1; net_send_tcp(0x11,0,0); tcp_state=3; http_done=1;
+    }
+}
+
+static void cmd_httpget(){
+    if(!net_ready){ puts("Сначала netinit\n"); return; }
+    /* demo: connect to 10.0.2.2:80 (QEMU host/gateway) may not serve HTTP; use known example via DNS is limited */
+    puts("HTTP demo: TCP connect to 10.0.2.2:80 (gateway)...\n");
+    for(int i=0;i<4;i++) tcp_dst_ip[i]=gw_ip[i];
+    http_len=0; http_buf[0]=0; http_done=0; tcp_state=1; tcp_seq=1000; tcp_sport++;
+    net_send_tcp(0x02,0,0); /* SYN */
+    for(int i=0;i<500000 && !http_done;i++){ rtl_poll(); if((i%50000)==0) __asm__ volatile("hlt"); }
+    if(http_len>0){ puts("Ответ (первые байты):\n"); puts(http_buf); puts("\n"); }
+    else puts("Нет HTTP-ответа (в QEMU user-net gateway может не отвечать на :80). Стек TCP/UDP/DNS добавлен.\n");
+}
 
 static uint16_t htons(uint16_t v){ return (uint16_t)((v<<8)|(v>>8)); }
 static uint16_t csum16(const uint8_t* d, size_t len){
@@ -201,12 +345,21 @@ static void net_handle_packet(const uint8_t* pkt, size_t len){
         const uint8_t* dst_ip = ip+16;
         int for_me=1; for(int i=0;i<4;i++) if(dst_ip[i]!=my_ip[i]) for_me=0;
         if(!for_me) return;
+        size_t ip_len_total = (size_t)((ip[2]<<8)|ip[3]);
         if(proto==1 && len >= 14+ihl+4){ /* ICMP */
             const uint8_t* icmp = ip+ihl;
             if(icmp[0]==8){ /* echo request */
-                size_t ip_len = (size_t)((ip[2]<<8)|ip[3]);
-                if(14+ip_len <= len) net_send_icmp_echo_reply(src_mac, src_ip, ip, ip_len);
+                if(14+ip_len_total <= len) net_send_icmp_echo_reply(src_mac, src_ip, ip, ip_len_total);
             }
+        } else if(proto==17 && len >= 14+ihl+8){ /* UDP */
+            const uint8_t* udp = ip+ihl;
+            uint16_t sport=(udp[0]<<8)|udp[1];
+            uint16_t dport=(udp[2]<<8)|udp[3];
+            uint16_t ulen=(udp[4]<<8)|udp[5];
+            if(dport==12345 && sport==53 && ulen>=8){ net_handle_dns(udp+8, ulen-8); }
+            (void)dport;
+        } else if(proto==6 && len >= 14+ihl+20){ /* TCP */
+            if(14+ip_len_total <= len) net_handle_tcp(ip, ip_len_total, src_ip);
         }
     }
 }
@@ -674,14 +827,14 @@ static void cmd_help(){
     puts("  disk       - ATA PIO диск (LBA0)\n");
     puts("  readsec N  - прочитать сектор N\n");
     puts("  browser    - локальные страницы\n");
-    puts("  net        - статус сетевого стека\n  netinit    - инициализация RTL8139\n  ip         - IP/MAC\n  netpoll    - обработать пакеты\n  gui        - графический рабочий стол\n");
+    puts("  net        - статус сетевого стека\n  netinit    - инициализация RTL8139\n  ip         - IP/MAC\n  netpoll    - обработать пакеты\n  httpget    - TCP/HTTP demo\n  gui        - графический рабочий стол\n");
     puts("  drivers    - драйверы\n");
     puts("  reboot     - перезагрузка\n");
 }
 static void cmd_about(){ puts("RanD OS 3.0 - ОС с нуля (без Linux).\nЯдро: x86, GDT/IDT/PIC, VGA, PS/2 mouse, PIT, heap, ATA PIO, shell, FS, GUI.\n"); }
 static void cmd_browser(){ puts("RanD Browser (local pages):\n"); struct File* p=fs_find("home.page"); if(p) puts(p->data); else puts("home.page не найден"); puts("\n"); puts("Сетевой браузер: нужен драйвер NIC + TCP/IP/DNS/HTTP.\n"); }
 static void cmd_net(){ if(!net_ready) puts("Сетевой стек: есть код (RTL8139+ARP+IPv4+ICMP), но не инициализирован.\nВведите: netinit\n"); else { puts("Сетевой стек активен: RTL8139 + Ethernet + ARP + IPv4 + ICMP echo reply.\n"); cmd_ip(); } }
-static void cmd_drivers(){ puts("Драйверы:\n [ok] VGA text\n [ok] PIC+IDT\n [ok] PIT timer\n [ok] PS/2 keyboard\n [ok] ATA PIO (read)\n [ok] RTL8139 NIC (netinit)\n [ok] ARP/IPv4/ICMP stack (minimal)\n [todo] TCP/UDP/DNS/HTTP\n [todo] ATA write / FS на диске\n [todo] VBE graphics+mouse\n"); }
+static void cmd_drivers(){ puts("Драйверы:\n [ok] VGA text / VGA mode 13h GUI\n [ok] PIC+IDT+PIT\n [ok] PS/2 keyboard+mouse\n [ok] ATA PIO (read)\n [ok] RTL8139 NIC\n [ok] ARP/IPv4/ICMP/UDP/DNS/TCP (basic)\n [ok] HTTP GET demo (httpget)\n [todo] ATA write / FS на диске\n [todo] USB/WiFi/Audio mixer\n"); }
 static void cmd_reboot(){ outb(0x64,0xFE); puts("Reboot signal sent.\n"); }
 
 static void exec_line(){
