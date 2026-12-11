@@ -317,7 +317,7 @@ static int gfx_mode = 0;
 static int mouse_x=160, mouse_y=100;
 static int mouse_btn=0;
 static int gui_need_redraw=1;
-static inline void putpx(int x,int y,uint8_t c){ if(x>=0&&x<SW&&y>=0&&y<SH) FB[y*SW+x]=c; }
+static inline void putpx(int x,int y,uint8_t c){ if(x>=0&&x<SW&&y>=0&&y<SH) FB[y*SW+(SW-1-x)]=c; }
 static void fillrect(int x,int y,int w,int h,uint8_t c){ for(int yy=y; yy<y+h; yy++) for(int xx=x; xx<x+w; xx++) putpx(xx,yy,c); }
 static void drawrect(int x,int y,int w,int h,uint8_t c){ for(int xx=x; xx<x+w; xx++){ putpx(xx,y,c); putpx(xx,y+h-1,c);} for(int yy=y; yy<y+h; yy++){ putpx(x,yy,c); putpx(x+w-1,yy,c);} }
 static const uint8_t font8x8[96][8] = {{0,0,0,0,0,0,0,0},{0x18,0x3C,0x3C,0x18,0x18,0,0x18,0},{0x36,0x36,0,0,0,0,0,0},{0x36,0x7F,0x36,0x36,0x7F,0x36,0,0},{0x0C,0x3E,0x03,0x1E,0x30,0x1F,0x0C,0},{0,0x63,0x33,0x18,0x0C,0x66,0x63,0},{0x1C,0x36,0x1C,0x6E,0x3B,0x33,0x6E,0},{0x06,0x06,0x03,0,0,0,0,0},{0x18,0x0C,0x06,0x06,0x06,0x0C,0x18,0},{0x06,0x0C,0x18,0x18,0x18,0x0C,0x06,0},{0,0x66,0x3C,0xFF,0x3C,0x66,0,0},{0,0x0C,0x0C,0x3F,0x0C,0x0C,0,0},{0,0,0,0,0,0x0C,0x0C,0x06},{0,0,0,0x3F,0,0,0,0},{0,0,0,0,0,0x0C,0x0C,0},{0x60,0x30,0x18,0x0C,0x06,0x03,0x01,0},
@@ -632,7 +632,7 @@ void irq12_handler(void){
         int dx = mouse_packet[1]; int dy = mouse_packet[2];
         if(mouse_packet[0]&0x10) dx |= 0xFFFFFF00;
         if(mouse_packet[0]&0x20) dy |= 0xFFFFFF00;
-        mouse_x += dx; mouse_y -= dy;
+        mouse_x -= dx; mouse_y -= dy;
         if(mouse_x<0) mouse_x=0; if(mouse_x>SW-1) mouse_x=SW-1;
         if(mouse_y<0) mouse_y=0; if(mouse_y>SH-1) mouse_y=SH-1;
         int btn = mouse_packet[0]&1;
