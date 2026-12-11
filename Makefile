@@ -44,7 +44,33 @@ iso: $(KERNEL)
 	cp grub.cfg build/isodir/boot/grub/grub.cfg
 	grub-mkrescue -o $(ISO) build/isodir
 
-clean:
-	rm -rf build
+# ---------------- x86-64 ----------------
+KERNEL64 = build/randos64.bin
+ISO64 = build/randos64.iso
+CFLAGS64 = -std=gnu99 -ffreestanding -O2 -Wall -Wextra -fno-pie -mno-red-zone \
+           -mno-sse -mno-mmx -mno-80387 -fno-asynchronous-unwind-tables -fno-stack-protector
 
-.PHONY: all clang run iso clean
+x86_64: $(KERNEL64)
+
+$(KERNEL64): boot64.s kernel.c linker64.ld | build
+	gcc -m64 -c boot64.s -o build/boot64.o
+	gcc -m64 $(CFLAGS64) -c kernel.c -o build/kernel64.o
+	ld -m elf64_x86_64 -T linker64.ld -nostdlib -o $(KERNEL64) build/boot64.o build/kernel64.o
+
+# x86-64 build with clang (no ld.lld needed: uses build/link64.py)
+clang64:
+	mkdir -p build64
+	clang -target x86_64-unknown-elf -c boot64.s -o build64/boot64.o
+	clang -target x86_64-unknown-elf $(CFLAGS64) -c kernel.c -o build64/kernel64.o
+	python3 build/link64.py $(KERNEL64) build64/boot64.o build64/kernel64.o
+
+iso64: $(KERNEL64)
+	mkdir -p build/isodir64/boot/grub
+	cp $(KERNEL64) build/isodir64/boot/randos64.bin
+	cp grub64.cfg build/isodir64/boot/grub/grub.cfg
+	grub-mkrescue -o $(ISO64) build/isodir64
+
+clean:
+	rm -rf build build64 isodir
+
+.PHONY: all clang run iso clean x86_64 clang64 iso64

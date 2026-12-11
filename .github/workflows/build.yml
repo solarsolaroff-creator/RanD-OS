@@ -21,7 +21,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y gcc-multilib make grub-pc-bin grub-common xorriso mtools
 
-      - name: Build kernel (bin)
+      - name: Build kernel 32-bit (randos.bin)
         run: |
           set -euxo pipefail
           mkdir -p build
@@ -30,7 +30,19 @@ jobs:
           ld -m elf_i386 -T linker.ld -nostdlib -o build/randos.bin build/boot.o build/kernel.o
           ls -lh build/randos.bin
 
-      - name: Build ISO
+      - name: Build kernel x86-64 (randos64.bin)
+        run: |
+          set -euxo pipefail
+          mkdir -p build
+          gcc -m64 -c boot64.s -o build/boot64.o
+          gcc -m64 -std=gnu99 -ffreestanding -O2 -Wall -Wextra \
+              -fno-pie -mno-red-zone -mno-sse -mno-mmx -mno-80387 \
+              -fno-asynchronous-unwind-tables -fno-stack-protector \
+              -c kernel.c -o build/kernel64.o
+          ld -m elf64_x86_64 -T linker64.ld -nostdlib -o build/randos64.bin build/boot64.o build/kernel64.o
+          ls -lh build/randos64.bin
+
+      - name: Build ISO 32-bit
         run: |
           set -euxo pipefail
           mkdir -p build/isodir/boot/grub
@@ -39,13 +51,24 @@ jobs:
           grub-mkrescue -o build/randos.iso build/isodir
           ls -lh build/randos.iso
 
+      - name: Build ISO x86-64
+        run: |
+          set -euxo pipefail
+          mkdir -p build/isodir64/boot/grub
+          cp build/randos64.bin build/isodir64/boot/randos64.bin
+          cp grub64.cfg build/isodir64/boot/grub/grub.cfg
+          grub-mkrescue -o build/randos64.iso build/isodir64
+          ls -lh build/randos64.iso
+
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: randos-build
           path: |
             build/randos.bin
+            build/randos64.bin
             build/randos.iso
+            build/randos64.iso
 
       - name: Publish tagged release
         if: startsWith(github.ref, 'refs/tags/')
@@ -53,7 +76,9 @@ jobs:
         with:
           files: |
             build/randos.bin
+            build/randos64.bin
             build/randos.iso
+            build/randos64.iso
           generate_release_notes: true
 
       - name: Publish latest release (main)
@@ -66,5 +91,7 @@ jobs:
           make_latest: false
           files: |
             build/randos.bin
+            build/randos64.bin
             build/randos.iso
+            build/randos64.iso
           generate_release_notes: true
