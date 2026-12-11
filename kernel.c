@@ -318,6 +318,18 @@ static int mouse_x=160, mouse_y=100;
 static int mouse_btn=0;
 static int gui_need_redraw=1;
 static int gui_app=0; /* 0 desktop 1 settings 2 browser 3 about */
+static int locked=0;
+static void beep(uint32_t freq, uint32_t dur){
+    if(freq==0) return;
+    uint32_t div=1193180/freq;
+    outb(0x43,0xB6);
+    outb(0x42,(uint8_t)(div&0xFF));
+    outb(0x42,(uint8_t)((div>>8)&0xFF));
+    uint8_t tmp=inb(0x61);
+    if((tmp&3)!=3) outb(0x61,tmp|3);
+    uint32_t start=ticks; while((ticks-start) < dur){ __asm__ volatile("hlt"); }
+    outb(0x61,inb(0x61)&0xFC);
+}
 
 static void vga_set_mode3(void){
     /* minimal return to text mode 3 via BIOS is impossible here; use VGA regs */
@@ -439,50 +451,72 @@ static void drawchar(int x,int y,char c,uint8_t fg){
 }
 static void drawstr(int x,int y,const char* s,uint8_t fg){ while(*s){ drawchar(x,y,*s,fg); x+=8; s++; } }
 
+static void draw_window(int x,int y,int w,int h,const char* title){
+    fillrect(x,y,w,h,7); drawrect(x,y,w,h,0);
+    fillrect(x+1,y+1,w-2,14,1); /* title bar */
+    drawstr(x+4,y+4,title,15);
+    /* close button */
+    fillrect(x+w-16,y+2,14,12,4);
+    drawstr(x+w-13,y+4,"X",15);
+}
+static int in_close(int mx,int my,int x,int y,int w,int h){
+    return mx>=x+w-16 && mx<x+w-2 && my>=y+2 && my<y+14;
+}
+
 static void gui_draw(){
-    fillrect(0,0,SW,SH,18); /* desktop blue-ish */
-    /* top bar */
-    fillrect(0,0,SW,12,1);
-    drawstr(4,2,"RanD OS v0.5",15);
-    drawstr(220,2,"GUI",10);
-    /* icons */
-    fillrect(16,24,40,28,7); drawrect(16,24,40,28,0); drawstr(20,32,"APP",1); drawstr(12,54,"About",15);
-    fillrect(72,24,40,28,7); drawrect(72,24,40,28,0); drawstr(76,32,"SET",1); drawstr(70,54,"Settings",15);
-    fillrect(128,24,40,28,7); drawrect(128,24,40,28,0); drawstr(132,32,"WEB",1); drawstr(126,54,"Browser",15);
-    /* window */
+    /* wallpaper */
+    for(int y=0;y<SH-20;y++) for(int x=0;x<SW;x++) FB[y*SW+x]=(uint8_t)(17 + (y/40)); /* simple gradient */
+    /* desktop icons */
+    fillrect(20,30,44,34,7); drawrect(20,30,44,34,0); fillrect(24,34,36,16,1); drawstr(28,38,"PC",15); drawstr(18,68,"About",15);
+    fillrect(90,30,44,34,7); drawrect(90,30,44,34,0); fillrect(94,34,36,16,2); drawstr(96,38,"SET",15); drawstr(84,68,"Settings",15);
+    fillrect(160,30,44,34,7); drawrect(160,30,44,34,0); fillrect(164,34,36,16,3); drawstr(166,38,"WEB",15); drawstr(154,68,"Browser",15);
+    fillrect(230,30,44,34,7); drawrect(230,30,44,34,0); fillrect(234,34,36,16,5); drawstr(236,38,"LCK",15); drawstr(232,68,"Lock",15);
+
+    /* windows */
     if(gui_app==1){
-        fillrect(40,80,240,100,7); drawrect(40,80,240,100,0);
-        fillrect(41,81,238,12,1); drawstr(44,83,"Settings",15);
-        drawstr(48,100,"Theme: blue (demo)",0);
-        drawstr(48,112,"Network: netinit in shell",0);
-        drawstr(48,124,"Press ESC for desktop",0);
+        draw_window(40,70,240,110,"Settings");
+        drawstr(50,92,"RanD OS Settings",0);
+        drawstr(50,108,"Theme: Windows-like (v0.6)",0);
+        drawstr(50,124,"Sound: PC speaker ON",0);
+        drawstr(50,140,"Network: netinit in terminal (T)",0);
+        drawstr(50,156,"ESC - close window",0);
     } else if(gui_app==2){
-        fillrect(30,70,260,115,7); drawrect(30,70,260,115,0);
-        fillrect(31,71,258,12,1); drawstr(34,73,"Browser",15);
-        drawstr(38,90,"RanD Browser (local)",0);
-        drawstr(38,104,"home: welcome to RanD OS",0);
-        drawstr(38,118,"news: v0.5 GUI desktop",0);
-        drawstr(38,140,"No TCP/HTTP yet (scratch)",0);
-        drawstr(38,160,"Press ESC for desktop",0);
+        draw_window(30,65,260,120,"Browser");
+        drawstr(40,86,"RanD Browser (local pages)",0);
+        drawstr(40,102,"Home: Welcome to RanD OS",1);
+        drawstr(40,118,"News: v0.6 desktop + sounds",1);
+        drawstr(40,134,"Lock screen: icon or key L",1);
+        drawstr(40,150,"Network stack: RTL8139 + ICMP",1);
+        drawstr(40,166,"ESC - close window",0);
     } else if(gui_app==3){
-        fillrect(50,85,220,80,7); drawrect(50,85,220,80,0);
-        fillrect(51,86,218,12,1); drawstr(54,88,"About",15);
-        drawstr(58,104,"RanD OS v0.5",0);
-        drawstr(58,118,"From scratch, no Linux",0);
-        drawstr(58,132,"Press ESC for desktop",0);
-    } else {
-        drawstr(16,150,"Click icons or press:",15);
-        drawstr(16,162,"1 About 2 Settings 3 Browser",14);
-        drawstr(16,174,"ESC desktop, T terminal mode",14);
+        draw_window(60,80,200,90,"About RanD OS");
+        drawstr(70,102,"RanD OS v0.6",0);
+        drawstr(70,118,"From scratch, no Linux",0);
+        drawstr(70,134,"GUI + shell + net stack",0);
+        drawstr(70,150,"ESC - close window",0);
     }
+
     /* taskbar */
-    fillrect(0,188,SW,12,8);
-    drawstr(4,190,"RanD OS",15);
-    drawstr(80,190,"1:About 2:Set 3:Web T:Term",7);
+    fillrect(0,SH-20,SW,20,8);
+    fillrect(2,SH-18,40,16,2); drawrect(2,SH-18,40,16,0); drawstr(6,SH-14,"Start",15);
+    drawstr(50,SH-14,"RanD OS desktop",7);
+    /* clock-ish */
+    fillrect(SW-52,SH-18,50,16,7); drawrect(SW-52,SH-18,50,16,0);
+    drawstr(SW-48,SH-14,"v0.6",0);
+
+    /* lock screen */
+    if(locked){
+        fillrect(0,0,SW,SH,1);
+        fillrect(60,60,200,80,0); drawrect(60,60,200,80,15);
+        drawstr(110,75,"RanD OS",15);
+        drawstr(90,95,"Screen locked",7);
+        drawstr(78,115,"Press Enter or click",10);
+    }
+
     /* mouse cursor */
-    for(int i=0;i<6;i++){ putpx(mouse_x+i,mouse_y+i,15); putpx(mouse_x+i,mouse_y+i+1,0); }
-    for(int i=0;i<6;i++){ putpx(mouse_x,mouse_y+i,15); putpx(mouse_x+1,mouse_y+i,0); }
-    for(int i=0;i<4;i++){ putpx(mouse_x+i,mouse_y+5,15); }
+    for(int i=0;i<8;i++){ putpx(mouse_x+i,mouse_y+i,15); putpx(mouse_x+i+1,mouse_y+i,0); }
+    for(int i=0;i<8;i++){ putpx(mouse_x,mouse_y+i,15); putpx(mouse_x+1,mouse_y+i,0); }
+    for(int i=0;i<5;i++){ putpx(mouse_x+i,mouse_y+7,15); }
 }
 
 /* PS/2 mouse (minimal) */
@@ -499,11 +533,20 @@ static void mouse_init(void){
 }
 
 static void gui_handle_click(void){
-    if(mouse_y>=24 && mouse_y<=52){
-        if(mouse_x>=16 && mouse_x<=56) gui_app=3;
-        else if(mouse_x>=72 && mouse_x<=112) gui_app=1;
-        else if(mouse_x>=128 && mouse_x<=168) gui_app=2;
+    if(locked){ locked=0; beep(880,2); gui_need_redraw=1; return; }
+    /* close buttons */
+    if(gui_app==1 && in_close(mouse_x,mouse_y,40,70,240,110)){ gui_app=0; beep(440,1); gui_need_redraw=1; return; }
+    if(gui_app==2 && in_close(mouse_x,mouse_y,30,65,260,120)){ gui_app=0; beep(440,1); gui_need_redraw=1; return; }
+    if(gui_app==3 && in_close(mouse_x,mouse_y,60,80,200,90)){ gui_app=0; beep(440,1); gui_need_redraw=1; return; }
+    /* icons */
+    if(mouse_y>=30 && mouse_y<=64){
+        if(mouse_x>=20 && mouse_x<=64){ gui_app=3; beep(660,1); }
+        else if(mouse_x>=90 && mouse_x<=134){ gui_app=1; beep(660,1); }
+        else if(mouse_x>=160 && mouse_x<=204){ gui_app=2; beep(660,1); }
+        else if(mouse_x>=230 && mouse_x<=274){ locked=1; beep(220,2); }
     }
+    /* start button */
+    if(mouse_y>=SH-18 && mouse_y<=SH-2 && mouse_x>=2 && mouse_x<=42){ gui_app=3; beep(550,1); }
     gui_need_redraw=1;
 }
 
@@ -594,10 +637,12 @@ void kernel_main(void){
         if(gfx_mode){
             char c;
             while(kpop(&c)){
+                if(locked){ if(c=='\n' || c==' '){ locked=0; beep(880,2); gui_need_redraw=1; } continue; }
                 if(c==27){ gui_app=0; gui_need_redraw=1; } /* ESC */
-                else if(c=='1'){ gui_app=3; gui_need_redraw=1; }
-                else if(c=='2'){ gui_app=1; gui_need_redraw=1; }
-                else if(c=='3'){ gui_app=2; gui_need_redraw=1; }
+                else if(c=='1'){ gui_app=3; beep(660,1); gui_need_redraw=1; }
+                else if(c=='2'){ gui_app=1; beep(660,1); gui_need_redraw=1; }
+                else if(c=='3'){ gui_app=2; beep(660,1); gui_need_redraw=1; }
+                else if(c=='l' || c=='L'){ locked=1; beep(220,2); gui_need_redraw=1; }
                 else if(c=='t' || c=='T'){ vga_set_mode3(); setcolor(7,0); clear_scr(); puts("RanD OS shell. 'gui' чтобы вернуться в рабочий стол.\n"); prompt(); }
             }
             if(gui_need_redraw){ gui_draw(); gui_need_redraw=0; }
