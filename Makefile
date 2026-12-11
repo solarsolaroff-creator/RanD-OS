@@ -55,7 +55,7 @@ x86_64: $(KERNEL64)
 $(KERNEL64): boot64.s kernel.c linker64.ld | build
 	gcc -m64 -c boot64.s -o build/boot64.o
 	gcc -m64 $(CFLAGS64) -c kernel.c -o build/kernel64.o
-	ld -m elf64_x86_64 -T linker64.ld -nostdlib -o $(KERNEL64) build/boot64.o build/kernel64.o
+	ld -m elf_x86_64 -T linker64.ld -nostdlib -o $(KERNEL64) build/boot64.o build/kernel64.o
 
 # x86-64 build with clang (no ld.lld needed: uses build/link64.py)
 clang64:

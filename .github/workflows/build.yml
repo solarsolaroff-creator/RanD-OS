@@ -39,7 +39,7 @@ jobs:
               -fno-pie -mno-red-zone -mno-sse -mno-mmx -mno-80387 \
               -fno-asynchronous-unwind-tables -fno-stack-protector \
               -c kernel.c -o build/kernel64.o
-          ld -m elf64_x86_64 -T linker64.ld -nostdlib -o build/randos64.bin build/boot64.o build/kernel64.o
+          ld -m elf_x86_64 -T linker64.ld -nostdlib -o build/randos64.bin build/boot64.o build/kernel64.o
           ls -lh build/randos64.bin
 
       - name: Build ISO 32-bit
