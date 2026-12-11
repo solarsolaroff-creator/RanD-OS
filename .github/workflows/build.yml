@@ -1,0 +1,29 @@
+name: Build RanD OS
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld make
+
+      - name: Build kernel (from scratch, x86)
+        run: |
+          make clang
+
+      - name: Upload randos.bin
+        uses: actions/upload-artifact@v4
+        with:
+          name: randos-bin
+          path: build/randos.bin
