@@ -9,8 +9,10 @@
 
 #ifdef __x86_64__
 #define RANDOS_ARCH "x86-64 long mode"
+#define RANDOS_ARCH_SHORT "x86-64"
 #else
 #define RANDOS_ARCH "x86 32-bit protected mode"
+#define RANDOS_ARCH_SHORT "x86 32-bit"
 #endif
 
 static volatile uint16_t* const VGA=(uint16_t*)0xB8000;
@@ -732,11 +734,11 @@ static void gui_draw(){
         drawstr(24,164,"(UI browser ready, net stack next)",8);
     } else if(gui_app==3){ draw_window(60,70,200,100,"About RanD OS");
         drawstr(70,92,"RanD OS 3.10",0);
-        drawstr(70,108,"Built from scratch (no Linux)",0);
-        drawstr(70,116,"Arch: ",0); drawstr(110,116,RANDOS_ARCH,1);
-        drawstr(70,124,"Kernel: x86 VGA/PS2/ATA/NET",0);
-        drawstr(70,140,"GUI: desktop + windows",0);
-        drawstr(70,156,"(C) RanD OS project",0);
+        drawstr(70,106,"From scratch (no Linux)",0);
+        drawstr(70,120,"Arch: ",0); drawstr(110,120,RANDOS_ARCH_SHORT,1);
+        drawstr(70,134,"VGA/PS2/ATA/NET",0);
+        drawstr(70,148,"GUI: desktop + windows",0);
+        drawstr(70,162,"(C) RanD OS project",0);
     } else if(gui_app==4){ draw_window(35,60,250,120,"Files");
         drawstr(45,82,"/ (in-memory filesystem)",0);
         drawstr(45,98,"readme.txt",1); drawstr(150,98,"file",8);
