@@ -16,9 +16,9 @@ jobs:
       - name: Install toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc-multilib make
+          sudo apt-get install -y gcc-multilib make grub-pc-bin grub-common xorriso mtools
 
-      - name: Build kernel (from scratch, x86)
+      - name: Build kernel (bin)
         run: |
           set -euxo pipefail
           mkdir -p build
@@ -27,8 +27,19 @@ jobs:
           ld -m elf_i386 -T linker.ld -nostdlib -o build/randos.bin build/boot.o build/kernel.o
           ls -lh build/randos.bin
 
-      - name: Upload randos.bin
+      - name: Build ISO
+        run: |
+          set -euxo pipefail
+          mkdir -p build/isodir/boot/grub
+          cp build/randos.bin build/isodir/boot/randos.bin
+          cp grub.cfg build/isodir/boot/grub/grub.cfg
+          grub-mkrescue -o build/randos.iso build/isodir
+          ls -lh build/randos.iso
+
+      - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: randos-bin
-          path: build/randos.bin
+          name: randos-build
+          path: |
+            build/randos.bin
+            build/randos.iso
