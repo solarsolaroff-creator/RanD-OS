@@ -416,14 +416,14 @@ static void gui_draw(){
 
     /* icons */
     struct {int x,y; const char* icon; const char* name;} icons[] = {
-        {16,40,"PC","About"},{86,40,"ST","Settings"},{156,40,"WB","Browser"},{226,40,"FL","Files"},
-        {16,100,"CL","Calc"},{86,100,"LK","Lock"},{156,100,"TM","Terminal"},{226,100,"NT","Network"}
+        {10,38,"PC","About"},{62,38,"ST","Settings"},{114,38,"WB","Browser"},{166,38,"FL","Files"},{218,38,"CL","Calc"},{270,38,"LK","Lock"},
+        {10,98,"TM","Terminal"},{62,98,"NT","Network"},{114,98,"WT","Weather"},{166,98,"MU","Music"},{218,98,"CK","Clock"},{270,98,"HP","Help"}
     };
-    for(int i=0;i<8;i++){
-        fillrect(icons[i].x,icons[i].y,44,34,7); drawrect(icons[i].x,icons[i].y,44,34,0);
-        fillrect(icons[i].x+4,icons[i].y+4,36,16,col_task());
-        drawstr(icons[i].x+14,icons[i].y+8,icons[i].icon,15);
-        drawstr(icons[i].x-2,icons[i].y+38,icons[i].name,15);
+    for(int i=0;i<12;i++){
+        fillrect(icons[i].x,icons[i].y,40,30,7); drawrect(icons[i].x,icons[i].y,40,30,0);
+        fillrect(icons[i].x+3,icons[i].y+3,34,14,col_task());
+        drawstr(icons[i].x+11,icons[i].y+6,icons[i].icon,15);
+        drawstr(icons[i].x-2,icons[i].y+33,icons[i].name,15);
     }
 
     /* windows */
@@ -476,18 +476,50 @@ static void gui_draw(){
         drawstr(60,124,"Press T, then: netinit",0);
         drawstr(60,140,"Ping reply supported in QEMU",0);
         drawstr(60,156,"TCP/HTTP: next step",4);
+    } else if(gui_app==8){ draw_window(55,65,210,105,"Weather");
+        drawstr(65,88,"RanD Weather (demo)",0);
+        drawstr(65,106,"City: Your City",1);
+        drawstr(65,122,"Now: +18C, cloudy",0);
+        drawstr(65,138,"Tomorrow: +21C, sunny",0);
+        drawstr(65,154,"Real weather after TCP/HTTP",4);
+    } else if(gui_app==9){ draw_window(60,70,200,100,"Music");
+        drawstr(70,92,"RanD Music (PC speaker)",0);
+        drawstr(70,110,"Press P to play beep tune",1);
+        drawstr(70,126,"Press S to stop sound",0);
+        drawstr(70,144,"Demo chiptune app",4);
+    } else if(gui_app==10){ draw_window(80,75,160,90,"Clock");
+        drawstr(90,98,"RanD Clock",0);
+        drawstr(90,116,"Ticks:",0);
+        /* show ticks as decimal */
+        uint32_t t=ticks; char b[16]; int i=0; if(t==0)b[i++]='0'; else { char tmp[16]; int j=0; while(t>0&&j<15){tmp[j++]='0'+(t%10); t/=10;} while(j--) b[i++]=tmp[j]; } b[i]=0;
+        drawstr(138,116,b,1);
+        drawstr(90,134,"PIT timer ticks",8);
+        drawstr(90,150,"(RTC next step)",8);
+    } else if(gui_app==11){ draw_window(20,45,280,145,"Help");
+        drawstr(30,68,"RanD OS 3.0 Help",0);
+        drawstr(30,84,"Apps: About Settings Browser Files",0);
+        drawstr(30,98,"Calc Lock Terminal Network Weather",0);
+        drawstr(30,112,"Music Clock Help",0);
+        drawstr(30,128,"Keys: 1-6 apps, L lock, T terminal",0);
+        drawstr(30,142,"U style, W wallpaper, 7-9 theme",0);
+        drawstr(30,156,"P play tune (Music), ESC close",0);
+        drawstr(30,172,"Start menu: click Start",4);
     }
 
     /* start menu */
     if(start_menu){
-        fillrect(2,SH-140,120,118,7); drawrect(2,SH-140,120,118,0);
-        fillrect(3,SH-139,118,16,col_task()); drawstr(8,SH-135,"RanD OS",15);
-        drawstr(10,SH-116,"About",0);
-        drawstr(10,SH-102,"Settings",0);
-        drawstr(10,SH-88,"Browser",0);
-        drawstr(10,SH-74,"Files",0);
-        drawstr(10,SH-60,"Lock",0);
-        drawstr(10,SH-46,"Terminal (T)",0);
+        fillrect(2,SH-170,130,148,7); drawrect(2,SH-170,130,148,0);
+        fillrect(3,SH-169,128,16,col_task()); drawstr(8,SH-165,"RanD OS 3.0",15);
+        drawstr(10,SH-146,"About",0);
+        drawstr(10,SH-134,"Settings",0);
+        drawstr(10,SH-122,"Browser",0);
+        drawstr(10,SH-110,"Files",0);
+        drawstr(10,SH-98,"Weather",0);
+        drawstr(10,SH-86,"Music",0);
+        drawstr(10,SH-74,"Clock",0);
+        drawstr(10,SH-62,"Help",0);
+        drawstr(10,SH-50,"Lock",0);
+        drawstr(10,SH-38,"Terminal (T)",0);
     }
 
     /* taskbar */
@@ -526,23 +558,31 @@ static void mouse_init(void){
 static void gui_handle_click(void){
     if(locked){ locked=0; beep(880,2); gui_need_redraw=1; return; }
     /* close buttons */
-    if(gui_app==1 && in_close(mouse_x,mouse_y,45,55,230,120)){ gui_app=0; beep(440,1); gui_need_redraw=1; return; }
+    if(gui_app==1 && in_close(mouse_x,mouse_y,20,45,280,145)){ gui_app=0; beep(440,1); gui_need_redraw=1; return; }
     if(gui_app==2 && in_close(mouse_x,mouse_y,25,50,270,130)){ gui_app=0; beep(440,1); gui_need_redraw=1; return; }
     if(gui_app==3 && in_close(mouse_x,mouse_y,60,70,200,100)){ gui_app=0; beep(440,1); gui_need_redraw=1; return; }
     if(gui_app==4 && in_close(mouse_x,mouse_y,35,60,250,120)){ gui_app=0; beep(440,1); gui_need_redraw=1; return; }
     if(gui_app==5 && in_close(mouse_x,mouse_y,80,70,160,100)){ gui_app=0; beep(440,1); gui_need_redraw=1; return; }
     if(gui_app==6 && in_close(mouse_x,mouse_y,30,55,260,120)){ gui_app=0; beep(440,1); gui_need_redraw=1; return; }
     if(gui_app==7 && in_close(mouse_x,mouse_y,50,70,220,100)){ gui_app=0; beep(440,1); gui_need_redraw=1; return; }
+    if(gui_app==8 && in_close(mouse_x,mouse_y,55,65,210,105)){ gui_app=0; beep(440,1); gui_need_redraw=1; return; }
+    if(gui_app==9 && in_close(mouse_x,mouse_y,60,70,200,100)){ gui_app=0; beep(440,1); gui_need_redraw=1; return; }
+    if(gui_app==10 && in_close(mouse_x,mouse_y,80,75,160,90)){ gui_app=0; beep(440,1); gui_need_redraw=1; return; }
+    if(gui_app==11 && in_close(mouse_x,mouse_y,20,45,280,145)){ gui_app=0; beep(440,1); gui_need_redraw=1; return; }
 
     /* start menu */
     if(start_menu){
-        if(mouse_x>=2 && mouse_x<=122 && mouse_y>=SH-140 && mouse_y<=SH-22){
-            if(mouse_y>=SH-122 && mouse_y<SH-108) gui_app=3;
-            else if(mouse_y>=SH-108 && mouse_y<SH-94) gui_app=1;
-            else if(mouse_y>=SH-94 && mouse_y<SH-80) gui_app=2;
-            else if(mouse_y>=SH-80 && mouse_y<SH-66) gui_app=4;
-            else if(mouse_y>=SH-66 && mouse_y<SH-52) { locked=1; start_menu=0; beep(220,2); gui_need_redraw=1; return; }
-            else if(mouse_y>=SH-52 && mouse_y<SH-38) gui_app=6;
+        if(mouse_x>=2 && mouse_x<=132 && mouse_y>=SH-170 && mouse_y<=SH-22){
+            if(mouse_y>=SH-152 && mouse_y<SH-140) gui_app=3;
+            else if(mouse_y>=SH-140 && mouse_y<SH-128) gui_app=1;
+            else if(mouse_y>=SH-128 && mouse_y<SH-116) gui_app=2;
+            else if(mouse_y>=SH-116 && mouse_y<SH-104) gui_app=4;
+            else if(mouse_y>=SH-104 && mouse_y<SH-92) gui_app=8;
+            else if(mouse_y>=SH-92 && mouse_y<SH-80) gui_app=9;
+            else if(mouse_y>=SH-80 && mouse_y<SH-68) gui_app=10;
+            else if(mouse_y>=SH-68 && mouse_y<SH-56) gui_app=11;
+            else if(mouse_y>=SH-56 && mouse_y<SH-44) { locked=1; start_menu=0; beep(220,2); gui_need_redraw=1; return; }
+            else if(mouse_y>=SH-44 && mouse_y<SH-32) gui_app=6;
             start_menu=0; beep(660,1); gui_need_redraw=1; return;
         }
         start_menu=0;
@@ -552,18 +592,22 @@ static void gui_handle_click(void){
     if(mouse_y>=SH-19 && mouse_y<=SH-3 && mouse_x>=3 && mouse_x<=49){ start_menu=!start_menu; beep(550,1); gui_need_redraw=1; return; }
 
     /* icons row 1 */
-    if(mouse_y>=40 && mouse_y<=74){
-        if(mouse_x>=16 && mouse_x<=60){ gui_app=3; beep(660,1); }
-        else if(mouse_x>=86 && mouse_x<=130){ gui_app=1; beep(660,1); }
-        else if(mouse_x>=156 && mouse_x<=200){ gui_app=2; beep(660,1); }
-        else if(mouse_x>=226 && mouse_x<=270){ gui_app=4; beep(660,1); }
+    if(mouse_y>=38 && mouse_y<=68){
+        if(mouse_x>=10 && mouse_x<=50){ gui_app=3; beep(660,1); }
+        else if(mouse_x>=62 && mouse_x<=102){ gui_app=1; beep(660,1); }
+        else if(mouse_x>=114 && mouse_x<=154){ gui_app=2; beep(660,1); }
+        else if(mouse_x>=166 && mouse_x<=206){ gui_app=4; beep(660,1); }
+        else if(mouse_x>=218 && mouse_x<=258){ gui_app=5; beep(660,1); }
+        else if(mouse_x>=270 && mouse_x<=310){ locked=1; beep(220,2); }
     }
     /* icons row 2 */
-    if(mouse_y>=100 && mouse_y<=134){
-        if(mouse_x>=16 && mouse_x<=60){ gui_app=5; beep(660,1); }
-        else if(mouse_x>=86 && mouse_x<=130){ locked=1; beep(220,2); }
-        else if(mouse_x>=156 && mouse_x<=200){ gui_app=6; beep(660,1); }
-        else if(mouse_x>=226 && mouse_x<=270){ gui_app=7; beep(660,1); }
+    if(mouse_y>=98 && mouse_y<=128){
+        if(mouse_x>=10 && mouse_x<=50){ gui_app=6; beep(660,1); }
+        else if(mouse_x>=62 && mouse_x<=102){ gui_app=7; beep(660,1); }
+        else if(mouse_x>=114 && mouse_x<=154){ gui_app=8; beep(660,1); }
+        else if(mouse_x>=166 && mouse_x<=206){ gui_app=9; beep(660,1); }
+        else if(mouse_x>=218 && mouse_x<=258){ gui_app=10; beep(660,1); }
+        else if(mouse_x>=270 && mouse_x<=310){ gui_app=11; beep(660,1); }
     }
     gui_need_redraw=1;
 }
@@ -666,6 +710,12 @@ void kernel_main(void){
                 else if(c=='7'){ theme_id=0; gui_need_redraw=1; }
                 else if(c=='8'){ theme_id=1; gui_need_redraw=1; }
                 else if(c=='9'){ theme_id=2; gui_need_redraw=1; }
+                else if(c=='0'){ gui_app=11; beep(660,1); gui_need_redraw=1; }
+                else if(c=='n' || c=='N'){ gui_app=7; beep(660,1); gui_need_redraw=1; }
+                else if(c=='m' || c=='M'){ gui_app=9; beep(660,1); gui_need_redraw=1; }
+                else if(c=='c' || c=='C'){ gui_app=10; beep(660,1); gui_need_redraw=1; }
+                else if(c=='h' || c=='H'){ gui_app=11; beep(660,1); gui_need_redraw=1; }
+                else if(c=='p' || c=='P'){ beep(523,2); beep(659,2); beep(784,2); gui_need_redraw=1; }
                 else if(c=='u' || c=='U'){ ui_style=(ui_style+1)%3; beep(500,1); gui_need_redraw=1; }
                 else if(c=='w' || c=='W'){ wallpaper=(wallpaper+1)%3; beep(600,1); gui_need_redraw=1; }
                 else if(c=='l' || c=='L'){ locked=1; beep(220,2); gui_need_redraw=1; }
