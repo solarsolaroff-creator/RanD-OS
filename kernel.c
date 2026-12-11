@@ -420,10 +420,22 @@ static void gui_draw(){
         {10,98,"TM","Terminal"},{62,98,"NT","Network"},{114,98,"WT","Weather"},{166,98,"MU","Music"},{218,98,"CK","Clock"},{270,98,"HP","Help"}
     };
     for(int i=0;i<12;i++){
-        fillrect(icons[i].x,icons[i].y,40,30,7); drawrect(icons[i].x,icons[i].y,40,30,0);
-        fillrect(icons[i].x+3,icons[i].y+3,34,14,col_task());
-        drawstr(icons[i].x+11,icons[i].y+6,icons[i].icon,15);
-        drawstr(icons[i].x-2,icons[i].y+33,icons[i].name,15);
+        int x=icons[i].x, y=icons[i].y;
+        fillrect(x+4,y+2,32,24,15); drawrect(x+4,y+2,32,24,0);
+        /* simple icon shapes */
+        if(i==0){ /* about */ fillrect(x+14,y+6,12,14,9); fillrect(x+16,y+8,8,3,11); fillrect(x+16,y+13,8,5,11); }
+        else if(i==1){ /* settings */ fillrect(x+14,y+7,12,12,8); fillrect(x+17,y+10,6,6,7); fillrect(x+19,y+5,2,4,8); fillrect(x+19,y+17,2,4,8); }
+        else if(i==2){ /* browser */ fillrect(x+12,y+6,16,12,1); drawrect(x+12,y+6,16,12,15); fillrect(x+13,y+9,14,8,11); }
+        else if(i==3){ /* files */ fillrect(x+12,y+8,16,10,14); fillrect(x+12,y+6,8,4,14); drawrect(x+12,y+8,16,10,6); }
+        else if(i==4){ /* calc */ fillrect(x+14,y+6,12,14,0); drawrect(x+14,y+6,12,14,8); fillrect(x+16,y+8,8,3,10); }
+        else if(i==5){ /* lock */ fillrect(x+16,y+12,8,7,14); fillrect(x+17,y+8,6,5,8); putpx(x+20,y+15,0); }
+        else if(i==6){ /* terminal */ fillrect(x+12,y+6,16,12,0); drawstr(x+14,y+8,">_",10); }
+        else if(i==7){ /* network */ fillrect(x+18,y+8,4,4,2); fillrect(x+14,y+14,12,2,2); fillrect(x+16,y+16,8,2,2); }
+        else if(i==8){ /* weather */ fillrect(x+20,y+7,6,6,14); fillrect(x+12,y+13,16,5,15); }
+        else if(i==9){ /* music */ fillrect(x+16,y+7,2,10,5); fillrect(x+22,y+6,2,10,5); fillrect(x+14,y+15,4,3,5); fillrect(x+20,y+14,4,3,5); }
+        else if(i==10){ /* clock */ fillrect(x+16,y+7,8,8,15); drawrect(x+16,y+7,8,8,0); putpx(x+20,y+10,4); putpx(x+20,y+9,4); putpx(x+21,y+10,4); }
+        else if(i==11){ /* help */ fillrect(x+16,y+6,10,14,1); drawstr(x+18,y+8,"?",15); }
+        drawstr(x-2,y+28,icons[i].name,15);
     }
 
     /* windows */
