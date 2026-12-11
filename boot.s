@@ -80,3 +80,10 @@ isr_default_stub:
     pusha
     popa
     iretl
+
+.global irq12_stub
+irq12_stub:
+    pusha
+    call irq12_handler
+    popa
+    iretl
