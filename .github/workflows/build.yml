@@ -16,15 +16,19 @@ jobs:
       - name: Install toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang lld make
+          sudo apt-get install -y clang lld llvm
 
       - name: Build kernel (from scratch, x86)
         run: |
+          set -euxo pipefail
           mkdir -p build
           clang --version
-          clang -target i686-unknown-elf -c boot.s -o build/boot.o
+          which ld.lld || true
+          clang -target i686-unknown-elf -ffreestanding -O2 -Wall -Wextra -c boot.s -o build/boot.o
           clang -target i686-unknown-elf -ffreestanding -O2 -Wall -Wextra -c kernel.c -o build/kernel.o
-          ld.lld -m elf_i386 -T linker.ld -nostdlib -o build/randos.bin build/boot.o build/kernel.o
+          clang -target i686-unknown-elf -ffreestanding -nostdlib -fuse-ld=lld \
+            -Wl,-m,elf_i386 -Wl,-T,linker.ld -Wl,--no-pie \
+            -o build/randos.bin build/boot.o build/kernel.o
           ls -lh build/randos.bin
 
       - name: Upload randos.bin
