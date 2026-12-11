@@ -500,6 +500,9 @@ static char calc_buf[24] = "2+2*2=6";
 static char username[20] = "user";
 static int username_len = 4;
 static int setup_done = 0;
+static int boot_stage = 0; /* 0 boot 1 installer 2 setup 3 desktop */
+static int install_progress = 0;
+static int installed_to_disk = 0;
 static void beep(uint32_t freq, uint32_t dur){
     if(freq==0) return;
     uint32_t div=1193180/freq;
@@ -564,17 +567,42 @@ static void draw_window(int x,int y,int w,int h,const char* title){
 static int in_close(int mx,int my,int x,int y,int w,int h){ return mx>=x+w-18 && mx<x+w-3 && my>=y+3 && my<y+15; }
 
 static void gui_draw(){
+    if(boot_stage==0){
+        fillrect(0,0,SW,SH,0);
+        drawstr(110,70,"RanD OS",15);
+        drawstr(90,90,"from scratch",7);
+        fillrect(70,120,180,10,8); drawrect(70,120,180,10,7);
+        fillrect(72,122, (install_progress<176?install_progress:176),6,10);
+        drawstr(80,140,"Booting...",7);
+        drawstr(60,170,"v3.6  |  no Linux",8);
+        return;
+    }
+    if(boot_stage==1){
+        fillrect(0,0,SW,SH,1);
+        draw_window(30,30,260,140,"RanD OS Installer");
+        drawstr(40,55,"Install RanD OS",0);
+        drawstr(40,72,"[I] Install to disk (demo)",1);
+        drawstr(40,88,"[L] Live mode (without install)",1);
+        drawstr(40,110,"Disk: ATA PIO (QEMU disk)",8);
+        drawstr(40,126,"Install copies system files to disk.",8);
+        if(install_progress>0){
+            fillrect(40,145,200,10,15); drawrect(40,145,200,10,0);
+            fillrect(41,146,(install_progress<198?install_progress:198),8,2);
+            if(installed_to_disk) drawstr(40,158,"Installed! Press Enter.",2);
+            else drawstr(40,158,"Installing...",0);
+        }
+        return;
+    }
     if(!setup_done){
         fillrect(0,0,SW,SH,1);
         fillrect(40,40,240,120,7); drawrect(40,40,240,120,0);
-        fillrect(41,41,238,16,1); drawstr(48,45,"RanD OS 3.5 Setup",15);
+        fillrect(41,41,238,16,1); drawstr(48,45,"RanD OS 3.6 Setup",15);
         drawstr(56,70,"Create user",0);
         drawstr(56,90,"Name:",0);
         fillrect(100,88,140,12,15); drawrect(100,88,140,12,0);
         drawstr(104,90,username,0);
         drawstr(56,112,"Type name, Enter to continue",8);
         drawstr(56,132,"Welcome to RanD OS",1);
-        /* mouse cursor */
         for(int i=0;i<9;i++){ putpx(mouse_x+i,mouse_y+i,15); if(i<8) putpx(mouse_x+i+1,mouse_y+i,0); }
         for(int i=0;i<9;i++){ putpx(mouse_x,mouse_y+i,15); if(i<8) putpx(mouse_x+1,mouse_y+i,0); }
         for(int i=0;i<5;i++){ putpx(mouse_x+i,mouse_y+8,15); }
@@ -892,9 +920,33 @@ void kernel_main(void){
     for(;;){
         if(gfx_mode){
             char c;
+            if(boot_stage==0){
+                install_progress += 4;
+                if(install_progress >= 180){ boot_stage=1; install_progress=0; gui_need_redraw=1; }
+                gui_need_redraw=1;
+            }
             while(kpop(&c)){
+                if(boot_stage==0){ boot_stage=1; install_progress=0; gui_need_redraw=1; continue; }
+                if(boot_stage==1){
+                    if(c=='i' || c=='I'){
+                        /* demo install: show progress and attempt ATA write of marker */
+                        for(int p=0;p<=200;p+=20){ install_progress=p; gui_draw(); for(volatile int d=0; d<2000000; d++){} }
+                        /* try write marker sector 1 */
+                        uint8_t sec[512]; for(int i=0;i<512;i++) sec[i]=0;
+                        const char* mark="RANDOS36INSTALLED"; for(int i=0; mark[i]; i++) sec[i]=(uint8_t)mark[i];
+                        /* ATA write PIO LBA1 */
+                        outb(ATA_DRIVE,0xE0); outb(ATA_SECCOUNT,1); outb(ATA_LBA_LO,1); outb(ATA_LBA_MID,0); outb(ATA_LBA_HI,0); outb(ATA_CMD,0x30);
+                        for(int w=0;w<100000;w++){ uint8_t st=inb(ATA_STATUS); if(!(st&0x80) && (st&0x08)) break; }
+                        for(int i=0;i<256;i++){ uint16_t val=(uint16_t)sec[i*2] | ((uint16_t)sec[i*2+1]<<8); outw(ATA_DATA,val); }
+                        outb(ATA_CMD,0xE7);
+                        installed_to_disk=1; gui_need_redraw=1;
+                    }
+                    else if(c=='l' || c=='L'){ boot_stage=2; gui_need_redraw=1; }
+                    else if((c=='\n' || c==' ') && installed_to_disk){ boot_stage=2; gui_need_redraw=1; }
+                    continue;
+                }
                 if(!setup_done){
-                    if(c=='\n'){ if(username_len==0){ scpy(username,"user"); username_len=4; } setup_done=1; beep(660,2); gui_need_redraw=1; }
+                    if(c=='\n'){ if(username_len==0){ scpy(username,"user"); username_len=4; } setup_done=1; boot_stage=3; beep(660,2); gui_need_redraw=1; }
                     else if(c=='\b'){ if(username_len>0){ username_len--; username[username_len]=0; gui_need_redraw=1; } }
                     else if((unsigned char)c>=32 && (unsigned char)c<=126 && username_len<18){ username[username_len++]=c; username[username_len]=0; gui_need_redraw=1; }
                     continue;
