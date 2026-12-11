@@ -47,10 +47,23 @@ jobs:
             build/randos.bin
             build/randos.iso
 
-      - name: Publish Release
+      - name: Publish tagged release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
+          files: |
+            build/randos.bin
+            build/randos.iso
+          generate_release_notes: true
+
+      - name: Publish latest release (main)
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: RanD OS Latest
+          prerelease: true
+          make_latest: false
           files: |
             build/randos.bin
             build/randos.iso
