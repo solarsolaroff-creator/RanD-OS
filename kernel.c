@@ -333,6 +333,8 @@ static int gui_app=0; /* 0 desktop 1 settings 2 browser 3 about 4 files 5 calc *
 static int locked=0;
 static int start_menu=0;
 static int theme_id=0; /* 0 blue 1 dark 2 green */
+static int ui_style=0; /* 0 Windows 1 Material 2 macOS */
+static int wallpaper=0; /* 0 gradient 1 solid 2 sunset */
 static char calc_buf[24] = "2+2*2=6";
 static void beep(uint32_t freq, uint32_t dur){
     if(freq==0) return;
@@ -341,13 +343,13 @@ static void beep(uint32_t freq, uint32_t dur){
     outb(0x42,(uint8_t)(div&0xFF));
     outb(0x42,(uint8_t)((div>>8)&0xFF));
     uint8_t tmp=inb(0x61);
-    if((tmp&3)!=3) outb(0x61,tmp|3);
-    uint32_t start=ticks; while((ticks-start) < dur){ __asm__ volatile("hlt"); }
-    outb(0x61,inb(0x61)&0xFC);
+    outb(0x61,tmp|3);
+    for(volatile uint32_t i=0;i<dur*8000;i++){ __asm__ volatile("nop"); }
+    outb(0x61, inb(0x61)&0xFC);
 }
 static uint8_t col_bg(void){ return theme_id==1?16: (theme_id==2?18:17); }
-static uint8_t col_task(void){ return theme_id==1?8: (theme_id==2?2:1); }
-static uint8_t col_win(void){ return 7; }
+static uint8_t col_task(void){ if(ui_style==1) return theme_id==1?8: (theme_id==2?10:9); if(ui_style==2) return 7; return theme_id==1?8: (theme_id==2?2:1); }
+static uint8_t col_win(void){ if(ui_style==1) return 15; if(ui_style==2) return 15; return 7; }
 
 static void vga_set_mode3(void){
     outb(0x3C2,0x67);
@@ -388,17 +390,24 @@ static void vga_set_mode13h(void){
 static void draw_window(int x,int y,int w,int h,const char* title){
     fillrect(x+2,y+2,w,h,8); /* shadow */
     fillrect(x,y,w,h,col_win()); drawrect(x,y,w,h,0);
-    fillrect(x+1,y+1,w-2,16,col_task());
-    drawstr(x+5,y+5,title,15);
-    fillrect(x+w-18,y+3,15,12,4); drawrect(x+w-18,y+3,15,12,0); drawstr(x+w-14,y+5,"X",15);
+    uint8_t tb = col_task();
+    if(ui_style==1) tb = (uint8_t)(col_task());
+    fillrect(x+1,y+1,w-2,16,tb);
+    if(ui_style==2){ fillrect(x+4,y+4,8,8,4); fillrect(x+14,y+4,8,8,14); fillrect(x+24,y+4,8,8,2); drawstr(x+40,y+5,title,0); }
+    else { drawstr(x+5,y+5,title,15); }
+    fillrect(x+w-18,y+3,15,12, ui_style==1?12:4); drawrect(x+w-18,y+3,15,12,0); drawstr(x+w-14,y+5,"X", ui_style==2?0:15);
 }
 static int in_close(int mx,int my,int x,int y,int w,int h){ return mx>=x+w-18 && mx<x+w-3 && my>=y+3 && my<y+15; }
 
 static void gui_draw(){
-    /* wallpaper gradient */
+    /* wallpaper */
     for(int y=0;y<SH-22;y++){
-        uint8_t c = (uint8_t)(col_bg() + (y/50));
-        if(theme_id==1) c = (uint8_t)(16 + (y%2));
+        uint8_t c;
+        if(wallpaper==1) c = col_bg();
+        else if(wallpaper==2) c = (uint8_t)(40 + (y/25));
+        else { c = (uint8_t)(col_bg() + (y/50)); if(theme_id==1) c = (uint8_t)(16 + (y%2)); }
+        if(ui_style==1 && wallpaper==0) c = (uint8_t)(20 + (y/30));
+        if(ui_style==2 && wallpaper==0) c = (uint8_t)(24 + (y/40));
         for(int x=0;x<SW;x++) FB[y*SW+x]=c;
     }
     /* desktop title */
@@ -418,13 +427,18 @@ static void gui_draw(){
     }
 
     /* windows */
-    if(gui_app==1){ draw_window(45,55,230,120,"Settings");
-        drawstr(55,78,"RanD OS 3.0 Settings",0);
-        drawstr(55,94,"Theme: 0 Blue  1 Dark  2 Green",0);
-        drawstr(55,110,"Press 7/8/9 to change theme",0);
-        drawstr(55,126,"Sound: PC speaker",0);
-        drawstr(55,142,"Network: open Terminal (T), netinit",0);
-        drawstr(55,158,"Lock: L or Lock icon",0);
+    if(gui_app==1){ draw_window(20,45,280,145,"Settings");
+        drawstr(30,68,"RanD OS 3.0 Settings",0);
+        drawstr(30,84,"Style (U):",0);
+        drawstr(100,84, ui_style==0?"Windows":(ui_style==1?"Material You":"macOS"),1);
+        drawstr(30,100,"Wallpaper (W):",0);
+        drawstr(130,100, wallpaper==0?"Gradient":(wallpaper==1?"Solid":"Sunset"),1);
+        drawstr(30,116,"Theme color (7/8/9):",0);
+        drawstr(190,116, theme_id==0?"Blue":(theme_id==1?"Dark":"Green"),1);
+        drawstr(30,132,"Sound: PC speaker",0);
+        drawstr(30,148,"Keys: U style, W wallpaper, L lock",0);
+        drawstr(30,164,"Network: T -> netinit",0);
+        drawstr(30,176,"Changes apply instantly",4);
     } else if(gui_app==2){ draw_window(25,50,270,130,"Browser");
         drawstr(35,72,"RanD Browser (local mode)",0);
         drawstr(35,90,"https://randos.local/home",1);
@@ -652,6 +666,8 @@ void kernel_main(void){
                 else if(c=='7'){ theme_id=0; gui_need_redraw=1; }
                 else if(c=='8'){ theme_id=1; gui_need_redraw=1; }
                 else if(c=='9'){ theme_id=2; gui_need_redraw=1; }
+                else if(c=='u' || c=='U'){ ui_style=(ui_style+1)%3; beep(500,1); gui_need_redraw=1; }
+                else if(c=='w' || c=='W'){ wallpaper=(wallpaper+1)%3; beep(600,1); gui_need_redraw=1; }
                 else if(c=='l' || c=='L'){ locked=1; beep(220,2); gui_need_redraw=1; }
                 else if(c=='t' || c=='T'){ vga_set_mode3(); setcolor(7,0); clear_scr(); puts("RanD OS 3.0 shell. 'gui' чтобы вернуться в рабочий стол.\n"); prompt(); }
             }
