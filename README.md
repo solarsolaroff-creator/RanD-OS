@@ -69,7 +69,11 @@ make clang64    # build/randos64.bin
 ## Реклама
 
 Анимация-ролик: `docs/promo.gif` (или `randos-promo.gif` в релизе).
-Собирается из реальных скриншотов QEMU: `python3 tools/promo.py <папка_со_скринами> out.gif`.
+Стиль — Material Design 3 (Material You): тональные поверхности, скруглённые
+карточки с тенями, чипы-пилюли, Roboto, fade-through переходы.
+Собирается из реальных скриншотов QEMU:
+`python3 tools/promo_m3.py <папка_со_скринами> out.gif`.
+(Первая, простая версия — `tools/promo.py`.)
 
 ## Запуск
 
