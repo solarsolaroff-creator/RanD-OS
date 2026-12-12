@@ -8,7 +8,12 @@ steps = sys.argv[3:]  # e.g. "5:wait" "sendkey l" "shot:pic1"
 mon = '/tmp/qmon_%d.sock' % os.getpid()
 if os.path.exists(mon):
     os.unlink(mon)
-boot = ['-cdrom', kernel, '-boot', 'd'] if kernel.endswith('.iso') else ['-kernel', kernel]
+if kernel.endswith('.iso'):
+    boot = ['-cdrom', kernel, '-boot', 'd']
+elif kernel.endswith('.img'):
+    boot = ['-drive', 'file=%s,format=raw,if=ide' % kernel, '-boot', 'c']
+else:
+    boot = ['-kernel', kernel]
 proc = subprocess.Popen(
     ['qemu-system-x86_64'] + boot + ['-m', '256M', '-display', 'none',
      '-no-reboot', '-no-shutdown', '-monitor', 'unix:%s,server,nowait' % mon],

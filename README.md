@@ -3,7 +3,12 @@
 Своя операционная система с нуля (без Linux): своё ядро, загрузка, драйверы и
 графический рабочий стол.
 
-Текущая версия: **3.11** — две сборки: **x86 (32-bit)** и **x86-64 (long mode)**.
+Текущая версия: **3.12** — две сборки: **x86 (32-bit)** и **x86-64 (long mode)**.
+
+Что нового в 3.12: загрузочный образ диска (`randos.img` / `randos64.img`) —
+свой MBR-загрузчик читает ядро прямо с диска, без GRUB и без ISO. Такие образы
+пишутся на флешку через Rufus/balenaEtcher/dd и работают как обычный системный
+диск (VirtualBox: тип Other/Unknown, контроллер IDE).
 
 Что нового в 3.11: исправлен запуск x86-64 (ошибка в таблицах страниц PAE —
 из-за неё ядро падало с тройным сбоем), GRUB-меню с таймаутом 3 секунды и
@@ -39,6 +44,17 @@ make x86_64     # randos64.bin
 make iso64      # randos64.iso
 ```
 
+### Образ диска (флешка / винчестер)
+
+```sh
+make disk32     # build/randos.img   (16 МБ)
+make disk64     # build/randos64.img (16 МБ)
+```
+
+Образ — настоящий загрузочный диск: сектор 0 содержит свой MBR (грузит stage 2),
+stage 2 читает ядро с LBA 2048, включает A20, переходит в защищённый режим и
+передаёт управление ядру. GRUB не нужен.
+
 Без кросс-компилятора (clang + python-линкер):
 
 ```sh
@@ -55,6 +71,10 @@ make clang64    # build/randos64.bin
 - **Limbo (Android)**: выберите машину **x86_64** и `randos64.iso`, либо
   машину **x86** и `randos.iso`.
 - **QEMU**: `qemu-system-x86_64 -cdrom randos64.iso -m 256`
+- **Флешка / винчестер**: запишите `randos.img` или `randos64.img` (Rufus в режиме
+  «DD», balenaEtcher или `dd if=randos64.img of=/dev/sdX bs=4M`). В VirtualBox
+  подключите образ как жёсткий диск (контроллер IDE, тип Other/Unknown).
+- **Limbo**: можно указать `randos64.img` как HDD (Hard Disk).
 - **VirtualBox**: тип OS — Other/Unknown (32-bit для randos.iso, 64-bit для randos64.iso),
   загрузка с CD.
 

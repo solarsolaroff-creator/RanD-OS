@@ -71,7 +71,22 @@ iso64: $(KERNEL64)
 	cp grub64.cfg build/isodir64/boot/grub/grub.cfg
 	grub-mkrescue -o $(ISO64) build/isodir64
 
+# ---------------- raw disk images ----------------
+disk32: $(KERNEL)
+	clang -target i686-unknown-elf -c boot/mbr.s -o build/mbr.o
+	clang -target i686-unknown-elf -c boot/stage2.s -o build/stage2.o
+	python3 build/flat16.py build/mbr.o build/mbr.bin
+	python3 build/flat16.py build/stage2.o build/stage2.bin
+	python3 build/mkdisk.py $(KERNEL) build/randos.img 16
+
+disk64: $(KERNEL64)
+	clang -target i686-unknown-elf -c boot/mbr.s -o build/mbr.o
+	clang -target i686-unknown-elf -c boot/stage2.s -o build/stage2.o
+	python3 build/flat16.py build/mbr.o build/mbr.bin
+	python3 build/flat16.py build/stage2.o build/stage2.bin
+	python3 build/mkdisk.py $(KERNEL64) build/randos64.img 16
+
 clean:
 	rm -rf build build64 isodir
 
-.PHONY: all clang run iso clean x86_64 clang64 iso64
+.PHONY: all clang run iso clean x86_64 clang64 iso64 disk32 disk64
