@@ -255,13 +255,15 @@ static void net_send_dns_query(const char* name){
 }
 
 static volatile int http_done=0;
-static char http_buf[512];
+static char http_buf[1024];
 static size_t http_len=0;
 static uint32_t tcp_seq=1000;
 static uint32_t tcp_ack=0;
 static int tcp_state=0; /* 0 none 1 syn 2 established 3 fin */
 static uint16_t tcp_sport=40000;
 static uint8_t tcp_dst_ip[4];
+static char http_host[64] = "example.com";
+static char http_path[64] = "/";
 
 static void net_send_tcp(uint8_t flags, const uint8_t* data, size_t len){
     uint8_t pkt[1400]; if(len+20>sizeof(pkt)) return;
@@ -298,10 +300,16 @@ static void net_handle_tcp(const uint8_t* ip, size_t ip_len, const uint8_t* src_
     if((flags&0x12)==0x12 && tcp_state==1){ /* SYN-ACK */
         tcp_ack = seq+1; tcp_seq = ack; tcp_state=2;
         net_send_tcp(0x10,0,0); /* ACK */
-        const char* req = "GET / HTTP/1.0\r\nHost: example.com\r\n\r\n";
-        size_t rl=slen(req);
-        net_send_tcp(0x18,(const uint8_t*)req,rl); /* PSH ACK */
-        tcp_seq += rl;
+        char req[192];
+        /* build GET request */
+        size_t rp=0; const char* a="GET "; while(*a && rp<180) req[rp++]=*a++;
+        const char* pa=http_path; if(!pa||!*pa) pa="/"; while(*pa && rp<180) req[rp++]=*pa++;
+        a=" HTTP/1.0\r\nHost: "; while(*a && rp<180) req[rp++]=*a++;
+        const char* hh=http_host; while(*hh && rp<180) req[rp++]=*hh++;
+        a="\r\nUser-Agent: RanD-OS/3.15\r\n\r\n"; while(*a && rp+1<sizeof(req)) req[rp++]=*a++;
+        req[rp]=0;
+        net_send_tcp(0x18,(const uint8_t*)req,rp); /* PSH ACK */
+        tcp_seq += (uint32_t)rp;
     } else if(tcp_state==2 && data_len>0){
         size_t can = sizeof(http_buf)-1-http_len; if(data_len<can) can=data_len;
         for(size_t i=0;i<can;i++) http_buf[http_len++]= (char)data[i];
@@ -314,16 +322,49 @@ static void net_handle_tcp(const uint8_t* ip, size_t ip_len, const uint8_t* src_
     }
 }
 
-static void cmd_httpget(){
+static void cmd_fetch(const char* host, const char* path){
     if(!net_ready){ puts("Сначала netinit\n"); return; }
-    /* connect to 10.0.2.2:80 (QEMU gateway) */
-    puts("HTTP: TCP connect to 10.0.2.2:80 (gateway)...\n");
-    for(int i=0;i<4;i++) tcp_dst_ip[i]=gw_ip[i];
+    if(!host||!*host){ host="example.com"; }
+    if(!path||!*path){ path="/"; }
+    sclear(http_host,sizeof(http_host)); sclear(http_path,sizeof(http_path));
+    scpy(http_host,host); scpy(http_path,path);
+    /* resolve via DNS if not an IP */
+    uint8_t ip[4]={0,0,0,0};
+    int is_ip=1; int dots=0;
+    for(const char* q=host; *q; q++){ if(*q=='.') dots++; else if(*q<'0'||*q>'9'){ is_ip=0; break; } }
+    if(!(is_ip && dots==3)) is_ip=0;
+    if(is_ip){
+        /* parse a.b.c.d */
+        int v=0, idx=0; for(const char* q=host;;q++){
+            if(*q>='0'&&*q<='9') v=v*10+(*q-'0');
+            if(*q=='.'||*q==0){ if(idx<4) ip[idx++]=(uint8_t)v; v=0; if(*q==0) break; }
+        }
+    } else {
+        puts("DNS: "); puts(host); puts(" ...\n");
+        net_send_dns_query(host);
+        for(int i=0;i<400000 && !dns_done;i++){ rtl_poll(); if((i%50000)==0) __asm__ volatile("hlt"); }
+        if(!dns_done){ puts("DNS не ответил. Проверь сеть/DNS.\n"); return; }
+        for(int i=0;i<4;i++) ip[i]=dns_result_ip[i];
+        puts("IP: "); for(int i=0;i<4;i++){ print_dec(ip[i]); if(i<3) puts("."); } puts("\n");
+    }
+    for(int i=0;i<4;i++) tcp_dst_ip[i]=ip[i];
+    puts("HTTP GET http://"); puts(host); puts(path); puts("\n");
     http_len=0; http_buf[0]=0; http_done=0; tcp_state=1; tcp_seq=1000; tcp_sport++;
     net_send_tcp(0x02,0,0); /* SYN */
-    for(int i=0;i<500000 && !http_done;i++){ rtl_poll(); if((i%50000)==0) __asm__ volatile("hlt"); }
-    if(http_len>0){ puts("Ответ (первые байты):\n"); puts(http_buf); puts("\n"); }
-    else puts("Нет HTTP-ответа (в QEMU user-net gateway может не отвечать на :80). Стек TCP/UDP/DNS добавлен.\n");
+    for(int i=0;i<800000 && !http_done;i++){ rtl_poll(); if((i%50000)==0) __asm__ volatile("hlt"); }
+    if(http_len>0){
+        puts("---- ответ ----\n");
+        /* print first part safely */
+        for(size_t i=0;i<http_len && i<900;i++) putc(http_buf[i]);
+        puts("\n---- конец ----\n");
+    } else {
+        puts("Нет HTTP-ответа. HTTPS (GitHub/GitLab) не поддерживается — нужен TLS.\n");
+    }
+}
+
+static void cmd_httpget(){
+    if(!net_ready){ puts("Сначала netinit\n"); return; }
+    cmd_fetch("example.com","/");
 }
 
 static uint16_t htons(uint16_t v){ return (uint16_t)((v<<8)|(v>>8)); }
@@ -508,7 +549,12 @@ static void install_app(const char* name){
     else if(streq(name,"weather")){ fs_write("weather.rapp","RAPP1\nname=weather\nrun=weather",1); puts("Установлено: weather.rapp\n"); }
     else if(streq(name,"music")){ fs_write("music.rapp","RAPP1\nname=music\nrun=music",1); puts("Установлено: music.rapp\n"); }
     else if(streq(name,"clock")){ fs_write("clock.rapp","RAPP1\nname=clock\nrun=clock",1); puts("Установлено: clock.rapp\n"); }
-    else puts("Нет такого пакета. Доступно: notes, hello, sysinfo, calc, weather, music, clock\n");
+    else if(streq(name,"firefox")){ fs_write("firefox.rapp","RAPP1\nname=firefox\nrun=firefox\n",1); puts("Установлено: firefox.rapp\n"); }
+    else if(streq(name,"chromium")||streq(name,"chrome")||streq(name,"google-chrome")){ fs_write("chromium.rapp","RAPP1\nname=chromium\nrun=chromium\n",1); puts("Установлено: chromium.rapp\n"); }
+    else if(streq(name,"git")){ fs_write("git.rapp","RAPP1\nname=git\nrun=git\n",1); puts("Установлено: git.rapp\n"); }
+    else if(streq(name,"python")){ fs_write("python.rapp","RAPP1\nname=python\nrun=python\n",1); puts("Установлено: python.rapp\n"); }
+    else if(streq(name,"badapple")){ fs_write("badapple.rapp","RAPP1\nname=badapple\nrun=badapple\n",1); puts("Установлено: badapple.rapp\n"); }
+    else puts("Пакет не найден. Доступно: hello notes sysinfo calc weather music clock firefox chromium git python badapple\n");
 }
 static void run_app(const char* name){
     char buf[NAME_LEN]; sclear(buf,NAME_LEN); scpy(buf,name);
@@ -519,11 +565,16 @@ static void run_app(const char* name){
     const char* d=f->data;
     if(streq(d,"APP:notes") || streq(name,"notes") || (slen(d)>10 && d[0]=='R'&&d[1]=='A'&&d[2]=='P'&&d[3]=='P'&&sstarts(d,"RAPP1\nname=notes"))){ puts("=== Notes ===\nЗаметка: "); struct File* nf=fs_find("note.txt"); puts(nf?nf->data:"(пусто)"); puts("\n"); }
     else if(streq(d,"APP:hello") || sstarts(d,"RAPP1\nname=hello")){ puts("Hello from RanD OS app!\n"); }
-    else if(streq(d,"APP:sysinfo") || sstarts(d,"RAPP1\nname=sysinfo")){ puts("RanD OS 3.13 (from scratch)\nCPU: "); puts(RANDOS_ARCH); puts("\nTicks: "); print_dec(ticks); puts("\nHeap used: "); print_dec((uint32_t)heap_used); puts(" bytes\n"); }
+    else if(streq(d,"APP:sysinfo") || sstarts(d,"RAPP1\nname=sysinfo")){ puts("RanD OS 3.15 (from scratch)\nCPU: "); puts(RANDOS_ARCH); puts("\nTicks: "); print_dec(ticks); puts("\nHeap used: "); print_dec((uint32_t)heap_used); puts(" bytes\n"); }
     else if(streq(d,"APP:calc") || sstarts(d,"RAPP1\nname=calc")){ puts("Calc: 2+2*2 = 6\n"); }
     else if(sstarts(d,"RAPP1\nname=weather")){ puts("Weather: +18C cloudy\n"); }
-    else if(sstarts(d,"RAPP1\nname=music")){ puts("Music app: use GUI key P for beep tune.\n"); }
+    else if(sstarts(d,"RAPP1\nname=music")){ puts("Music: press M in GUI\n"); }
     else if(sstarts(d,"RAPP1\nname=clock")){ puts("Clock ticks: "); print_dec(ticks); puts("\n"); }
+    else if(sstarts(d,"RAPP1\nname=firefox")){ puts("Firefox: пакет установлен. Порт браузера под RanD OS — в разработке (нужен движок+TLS).\n"); }
+    else if(sstarts(d,"RAPP1\nname=chromium")){ puts("Chromium: пакет установлен. Порт под RanD OS — в разработке (нужен движок+TLS).\n"); }
+    else if(sstarts(d,"RAPP1\nname=git")){ puts("git: пакет установлен. Порт под RanD OS — в разработке.\n"); }
+    else if(sstarts(d,"RAPP1\nname=python")){ puts("python: пакет установлен. Порт под RanD OS — в разработке.\n"); }
+    else if(sstarts(d,"RAPP1\nname=badapple")){ puts("badapple: пакет установлен.\n"); }
     else puts("Неизвестный формат приложения. Поддержка: .rapp (RAPP1)\n");
 }
 
@@ -800,16 +851,25 @@ static void gui_draw(){
             drawstr(cx,cy,"Windows: drag title, [_] maximize",8); cy+=14;
             drawstr(cx,cy,"Hotkeys: F1 help  Alt+F4 close",8);
         } else if(gui_app==2){
-            fillrect(cx,cy,ww-20,14,15); drawrect(cx,cy,ww-20,14,0); drawstr(cx+4,cy+3,"https://randos.local/apps",1); cy+=20;
-            drawstr(cx,cy,"Catalog - download .rapp apps",0); cy+=12;
-            drawstr(cx,cy,"Enter/double click = install",8); cy+=12;
-            const char* items[]={"hello.rapp      - hello","notes.rapp      - notes","calc.rapp       - calc","weather.rapp    - weather","music.rapp      - music","clock.rapp      - clock","sysinfo.rapp    - sysinfo"};
+            fillrect(cx,cy,ww-20,14,15); drawrect(cx,cy,ww-20,14,0); drawstr(cx+4,cy+3,"http://example.com/",1); cy+=18;
+            drawstr(cx,cy,"Browser (HTTP). HTTPS needs TLS.",8); cy+=12;
+            drawstr(cx,cy,"Catalog (.rapp) - Enter/Install:",0); cy+=12;
+            const char* items[]={"hello.rapp","notes.rapp","calc.rapp","weather.rapp","music.rapp","clock.rapp","sysinfo.rapp","firefox.rapp","chromium.rapp","git.rapp","python.rapp","badapple.rapp"};
+            int show = 7;
+            for(int i=0;i<show;i++){
+                int idx = browser_sel - 3 + i;
+                if(idx<0) idx=0;
+                /* show window around selection */
+            }
+            /* simple list */
+            int start = browser_sel-3; if(start<0) start=0; if(start>5) start=5;
             for(int i=0;i<7;i++){
-                if(i==browser_sel){ fillrect(cx-2,cy+i*10-1,ww-24,10,9); drawstr(cx,cy+i*10,items[i],15); }
-                else drawstr(cx,cy+i*10,items[i],0);
+                int idx = start+i; if(idx>11) break;
+                if(idx==browser_sel){ fillrect(cx-2,cy+i*10-1,ww-24,10,9); drawstr(cx,cy+i*10,items[idx],15); }
+                else drawstr(cx,cy+i*10,items[idx],0);
             }
             fillrect(wx+ww-74,wy+wh-20,64,14,2); drawrect(wx+ww-74,wy+wh-20,64,14,0); drawstr(wx+ww-66,wy+wh-17,"Install",15);
-            drawstr(cx,wy+wh-17,"Format: .rapp",8);
+            drawstr(cx,wy+wh-17,"HTTP ok / HTTPS no TLS",8);
         } else if(gui_app==3){
             drawstr(cx,cy,"RanD OS 3.15",0); cy+=14;
             drawstr(cx,cy,"From scratch (no Linux)",0); cy+=14;
@@ -967,13 +1027,15 @@ static void gui_handle_click(void){
         }
         if(gui_app==2){
             int by=y+84;
-            const char* items[]={"hello.rapp","notes.rapp","calc.rapp","weather.rapp","music.rapp","clock.rapp","sysinfo.rapp"};
+            const char* items[]={"hello.rapp","notes.rapp","calc.rapp","weather.rapp","music.rapp","clock.rapp","sysinfo.rapp","firefox.rapp","chromium.rapp","git.rapp","python.rapp","badapple.rapp"};
+            int start = browser_sel-3; if(start<0) start=0; if(start>5) start=5;
             for(int i=0;i<7;i++){
+                int idx = start+i; if(idx>11) break;
                 if(mouse_x>=x+10 && mouse_x<x+w-10 && mouse_y>=by+i*10 && mouse_y<by+i*10+9){
-                    browser_sel=i; gui_need_redraw=1;
+                    browser_sel=idx; gui_need_redraw=1;
                     static int last_sel=-1; static uint32_t last_t=0;
-                    if(last_sel==i && (ticks-last_t)<30){ install_app(items[i]); beep(880,2); }
-                    last_sel=i; last_t=ticks; return;
+                    if(last_sel==idx && (ticks-last_t)<30){ install_app(items[idx]); beep(880,2); }
+                    last_sel=idx; last_t=ticks; return;
                 }
             }
             if(mouse_x>=x+w-74 && mouse_x<x+w-10 && mouse_y>=y+h-20 && mouse_y<y+h-6){
@@ -1080,20 +1142,20 @@ static void mouse_poll(void){
 
 /* Shell */
 static char linebuf[128]; static size_t llen=0;
-static void prompt(){ setcolor(10,0); puts("randos"); setcolor(7,0); puts("> "); }
+static void prompt(){ setcolor(10,0); puts(username); setcolor(7,0); puts("@randos"); setcolor(8,0); puts("$ "); setcolor(7,0); }
 static void cmd_help(){
-    puts("RanD OS 3.15 (from scratch) команды:\n");
-    puts("  help clear about ls cat write\n");
-    puts("  apps install <name> run <name>\n");
-    puts("  mem        - память (heap)\n");
-    puts("  disk       - ATA PIO диск (LBA0)\n");
-    puts("  readsec N  - прочитать сектор N\n");
-    puts("  browser    - каталог/скачивание .rapp приложений\n");
-    puts("  net        - статус сетевого стека\n  netinit    - инициализация RTL8139\n  ip         - IP/MAC\n  netpoll    - обработать пакеты\n  httpget    - TCP/HTTP test\n  gui        - графический рабочий стол\n");
-    puts("  drivers    - драйверы\n");
-    puts("  reboot     - перезагрузка\n");
+    puts("RanD OS 3.15 shell:\n");
+    puts("  help clear about uname whoami pwd echo\n");
+    puts("  ls cat write touch rm\n");
+    puts("  apps install <name> run <name> store\n");
+    puts("  fetch <host> [path]  - HTTP GET (http://)\n");
+    puts("  httpget              - тест HTTP (example.com)\n");
+    puts("  net netinit ip netpoll\n");
+    puts("  mem disk readsec N drivers gui reboot\n");
+    puts("  Примечание: HTTPS (GitHub/GitLab) требует TLS (пока нет).\n");
 }
 static void cmd_about(){ puts("RanD OS 3.15 - ОС с нуля (без Linux).\nЯдро: x86, GDT/IDT/PIC, VGA, PS/2 mouse, PIT, heap, ATA PIO, shell, FS, GUI.\n"); }
+static void cmd_uname(){ puts("RanD OS 3.15 "); puts(RANDOS_ARCH); puts(" (from scratch)\n"); }
 static void cmd_browser(){ puts("RanD Browser catalog (.rapp):\n  hello notes calc weather music clock sysinfo\nСкачать/установить: install <name>  (или GUI: Browser -> Install)\n"); }
 static void cmd_net(){ if(!net_ready) puts("Сетевой стек: есть код (RTL8139+ARP+IPv4+ICMP), но не инициализирован.\nВведите: netinit\n"); else { puts("Сетевой стек активен: RTL8139 + Ethernet + ARP + IPv4 + ICMP echo reply.\n"); cmd_ip(); } }
 static void cmd_drivers(){ puts("Драйверы:\n [ok] VGA text / VGA mode 13h GUI\n [ok] PIC+IDT+PIT\n [ok] PS/2 keyboard+mouse\n [ok] ATA PIO (read)\n [ok] RTL8139 NIC\n [ok] ARP/IPv4/ICMP/UDP/DNS/TCP (basic)\n [ok] HTTP GET (httpget)\n [todo] ATA write / FS на диске\n [todo] USB/WiFi/Audio mixer\n"); }
@@ -1105,6 +1167,10 @@ static void exec_line(){
     if(streq(cmd,"help")) cmd_help();
     else if(streq(cmd,"clear")) clear_scr();
     else if(streq(cmd,"about")) cmd_about();
+    else if(streq(cmd,"uname")||streq(cmd,"uname -a")) cmd_uname();
+    else if(streq(cmd,"whoami")){ puts(username); puts("\n"); }
+    else if(streq(cmd,"pwd")) puts("/\n");
+    else if(sstarts(cmd,"echo ")){ puts(cmd+5); puts("\n"); }
     else if(streq(cmd,"ls")) fs_ls();
     else if(streq(cmd,"mem")) cmd_mem();
     else if(streq(cmd,"disk")) cmd_disk();
@@ -1115,8 +1181,26 @@ static void exec_line(){
         if(*a==' '){ *a=0; a++; while(*a==' ') a++; fs_write(name,a,0); puts("OK\n"); }
         else puts("Использование: write <file> <text>\n");
     }
+    else if(sstarts(cmd,"touch ")){ char* a=cmd+6; while(*a==' ') a++; if(*a){ fs_write(a,"",0); puts("OK\n"); } }
+    else if(sstarts(cmd,"rm ")){ char* a=cmd+3; while(*a==' ') a++; struct File* f=fs_find(a); if(f){ f->used=0; f->name[0]=0; puts("OK\n"); } else puts("Нет файла\n"); }
+    else if(sstarts(cmd,"fetch ")){
+        char* a=cmd+6; while(*a==' ') a++;
+        char host[64]; char path[64]; sclear(host,sizeof(host)); sclear(path,sizeof(path)); path[0]='/'; path[1]=0;
+        size_t i=0; while(a[i] && a[i]!=' ' && a[i]!='/') { if(i<63) host[i]=a[i]; i++; } host[i<63?i:63]=0;
+        if(a[i]=='/'){ size_t j=0; while(a[i] && a[i]!=' ' && j<63){ path[j++]=a[i++]; } path[j]=0; }
+        cmd_fetch(host,path);
+    }
+    else if(streq(cmd,"httpget")) cmd_httpget();
+    else if(streq(cmd,"neofetch")){
+        puts("RanD OS 3.15\n");
+        puts("OS: RanD OS (from scratch)\n");
+        puts("Kernel: "); puts(RANDOS_ARCH_SHORT); puts("\n");
+        puts("Shell: randsh\n");
+        puts("User: "); puts(username); puts("\n");
+        puts("Pkg: .rapp\n");
+    }
     else if(streq(cmd,"apps")){ puts("Установленные файлы/приложения:\n"); fs_ls(); }
-    else if(streq(cmd,"store")){ puts("RanD Store (.rapp):\n  hello notes sysinfo calc weather music clock\nУстановка: install <name>  (или GUI Browser)\n"); }
+    else if(streq(cmd,"store")){ puts("RanD Store (.rapp):\n  hello notes sysinfo calc weather music clock firefox chromium git python badapple\nУстановка: install <name>\n"); }
     else if(sstarts(cmd,"install ")){ char* a=cmd+8; while(*a==' ') a++; install_app(a); }
     else if(sstarts(cmd,"run ")){ char* a=cmd+4; while(*a==' ') a++; run_app(a); }
     else if(streq(cmd,"browser")) cmd_browser();
@@ -1192,12 +1276,13 @@ void kernel_main(void){
                 if(c==(char)0x83){ gui_open_app(4); continue; }  /* F4 */
                 if(c==27){ if(start_menu) start_menu=0; else { gui_app=0; win_drag=0; } gui_need_redraw=1; continue; }
                 if(c=='\n' && gui_app==2){
-                    const char* items[]={"hello.rapp","notes.rapp","calc.rapp","weather.rapp","music.rapp","clock.rapp","sysinfo.rapp"};
+                    const char* items[]={"hello.rapp","notes.rapp","calc.rapp","weather.rapp","music.rapp","clock.rapp","sysinfo.rapp","firefox.rapp","chromium.rapp","git.rapp","python.rapp","badapple.rapp"};
+                    if(browser_sel<0) browser_sel=0; if(browser_sel>11) browser_sel=11;
                     install_app(items[browser_sel]); beep(880,2);
                     gui_need_redraw=1; continue;
                 }
-                if(gui_app==2 && (c=='j' || c=='s')){ browser_sel=(browser_sel+1)%7; gui_need_redraw=1; continue; }
-                if(gui_app==2 && c=='k'){ browser_sel=(browser_sel+6)%7; gui_need_redraw=1; continue; }
+                if(gui_app==2 && (c=='j' || c=='s')){ browser_sel=(browser_sel+1)%12; gui_need_redraw=1; continue; }
+                if(gui_app==2 && c=='k'){ browser_sel=(browser_sel+11)%12; gui_need_redraw=1; continue; }
 
                 if(!k_ctrl && !k_alt && c=='7'){ theme_id=0; palette_apply(); gui_need_redraw=1; }
                 else if(!k_ctrl && !k_alt && c=='8'){ theme_id=1; palette_apply(); gui_need_redraw=1; }
