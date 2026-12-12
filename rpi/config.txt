@@ -1,0 +1,4 @@
+# RanD OS RPi boot config (copy to SD card FAT32 boot partition)
+arm_64bit=1
+kernel=kernel8.img
+enable_uart=1
