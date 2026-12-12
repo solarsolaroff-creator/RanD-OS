@@ -56,6 +56,7 @@ jobs:
           set -euxo pipefail
           mkdir -p build/isodir64/boot/grub
           cp build/randos64.bin build/isodir64/boot/randos64.bin
+          cp build/randos.bin build/isodir64/boot/randos.bin
           cp grub64.cfg build/isodir64/boot/grub/grub.cfg
           grub-mkrescue -o build/randos64.iso build/isodir64
           ls -lh build/randos64.iso

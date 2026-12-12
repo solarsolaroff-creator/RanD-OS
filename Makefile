@@ -67,6 +67,7 @@ clang64:
 iso64: $(KERNEL64)
 	mkdir -p build/isodir64/boot/grub
 	cp $(KERNEL64) build/isodir64/boot/randos64.bin
+	cp $(KERNEL) build/isodir64/boot/randos.bin
 	cp grub64.cfg build/isodir64/boot/grub/grub.cfg
 	grub-mkrescue -o $(ISO64) build/isodir64
 

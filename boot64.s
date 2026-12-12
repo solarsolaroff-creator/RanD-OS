@@ -102,15 +102,17 @@ _start:
     or  $0x3, %eax
     mov %eax, pdpt + 24
 
-    /* fill page directories with 2 MiB pages (first 4 GiB) */
+    /* fill page directories with 2 MiB pages (first 4 GiB)
+       NOTE: in PAE mode every page-table entry is 8 bytes, 512 per table */
     mov $pd0, %edi
     xor %ebx, %ebx              /* page index 0..2047 */
 1:
     mov %ebx, %eax
     shl $21, %eax               /* phys = idx * 2 MiB */
     or  $0x83, %eax             /* present | rw | page size */
-    mov %eax, (%edi)
-    add $4, %edi
+    mov %eax, (%edi)            /* low dword */
+    movl $0, 4(%edi)            /* high dword */
+    add $8, %edi
     inc %ebx
     cmp $2048, %ebx
     jne 1b
