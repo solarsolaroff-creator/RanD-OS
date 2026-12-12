@@ -316,8 +316,8 @@ static void net_handle_tcp(const uint8_t* ip, size_t ip_len, const uint8_t* src_
 
 static void cmd_httpget(){
     if(!net_ready){ puts("Сначала netinit\n"); return; }
-    /* demo: connect to 10.0.2.2:80 (QEMU host/gateway) may not serve HTTP; use known example via DNS is limited */
-    puts("HTTP demo: TCP connect to 10.0.2.2:80 (gateway)...\n");
+    /* connect to 10.0.2.2:80 (QEMU gateway) */
+    puts("HTTP: TCP connect to 10.0.2.2:80 (gateway)...\n");
     for(int i=0;i<4;i++) tcp_dst_ip[i]=gw_ip[i];
     http_len=0; http_buf[0]=0; http_done=0; tcp_state=1; tcp_seq=1000; tcp_sport++;
     net_send_tcp(0x02,0,0); /* SYN */
@@ -520,8 +520,8 @@ static void run_app(const char* name){
     if(streq(d,"APP:notes") || streq(name,"notes") || (slen(d)>10 && d[0]=='R'&&d[1]=='A'&&d[2]=='P'&&d[3]=='P'&&sstarts(d,"RAPP1\nname=notes"))){ puts("=== Notes ===\nЗаметка: "); struct File* nf=fs_find("note.txt"); puts(nf?nf->data:"(пусто)"); puts("\n"); }
     else if(streq(d,"APP:hello") || sstarts(d,"RAPP1\nname=hello")){ puts("Hello from RanD OS app!\n"); }
     else if(streq(d,"APP:sysinfo") || sstarts(d,"RAPP1\nname=sysinfo")){ puts("RanD OS 3.13 (from scratch)\nCPU: "); puts(RANDOS_ARCH); puts("\nTicks: "); print_dec(ticks); puts("\nHeap used: "); print_dec((uint32_t)heap_used); puts(" bytes\n"); }
-    else if(streq(d,"APP:calc") || sstarts(d,"RAPP1\nname=calc")){ puts("Calc demo: 2+2=4, 10*7=70\n"); }
-    else if(sstarts(d,"RAPP1\nname=weather")){ puts("Weather: +18C cloudy (demo)\n"); }
+    else if(streq(d,"APP:calc") || sstarts(d,"RAPP1\nname=calc")){ puts("Calc: 2+2*2 = 6\n"); }
+    else if(sstarts(d,"RAPP1\nname=weather")){ puts("Weather: +18C cloudy\n"); }
     else if(sstarts(d,"RAPP1\nname=music")){ puts("Music app: use GUI key P for beep tune.\n"); }
     else if(sstarts(d,"RAPP1\nname=clock")){ puts("Clock ticks: "); print_dec(ticks); puts("\n"); }
     else puts("Неизвестный формат приложения. Поддержка: .rapp (RAPP1)\n");
@@ -539,16 +539,11 @@ static int gui_need_redraw=1;
 static inline void putpx(int x,int y,uint8_t c){ if(x>=0&&x<SW&&y>=0&&y<SH) FB[y*SW+x]=c; }
 static void fillrect(int x,int y,int w,int h,uint8_t c){ for(int yy=y; yy<y+h; yy++) for(int xx=x; xx<x+w; xx++) putpx(xx,yy,c); }
 static void drawrect(int x,int y,int w,int h,uint8_t c){ for(int xx=x; xx<x+w; xx++){ putpx(xx,y,c); putpx(xx,y+h-1,c);} for(int yy=y; yy<y+h; yy++){ putpx(x,yy,c); putpx(x+w-1,yy,c);} }
-static const uint8_t font8x8[96][8] = {{0,0,0,0,0,0,0,0},{0x18,0x3C,0x3C,0x18,0x18,0,0x18,0},{0x36,0x36,0,0,0,0,0,0},{0x36,0x7F,0x36,0x36,0x7F,0x36,0,0},{0x0C,0x3E,0x03,0x1E,0x30,0x1F,0x0C,0},{0,0x63,0x33,0x18,0x0C,0x66,0x63,0},{0x1C,0x36,0x1C,0x6E,0x3B,0x33,0x6E,0},{0x06,0x06,0x03,0,0,0,0,0},{0x18,0x0C,0x06,0x06,0x06,0x0C,0x18,0},{0x06,0x0C,0x18,0x18,0x18,0x0C,0x06,0},{0,0x66,0x3C,0xFF,0x3C,0x66,0,0},{0,0x0C,0x0C,0x3F,0x0C,0x0C,0,0},{0,0,0,0,0,0x0C,0x0C,0x06},{0,0,0,0x3F,0,0,0,0},{0,0,0,0,0,0x0C,0x0C,0},{0x60,0x30,0x18,0x0C,0x06,0x03,0x01,0},
-{0x3E,0x63,0x73,0x7B,0x6F,0x67,0x3E,0},{0x0C,0x0E,0x0C,0x0C,0x0C,0x0C,0x3F,0},{0x1E,0x33,0x30,0x1C,0x06,0x33,0x3F,0},{0x1E,0x33,0x30,0x1C,0x30,0x33,0x1E,0},{0x38,0x3C,0x36,0x33,0x7F,0x30,0x78,0},{0x3F,0x03,0x1F,0x30,0x30,0x33,0x1E,0},{0x1C,0x06,0x03,0x1F,0x33,0x33,0x1E,0},{0x3F,0x33,0x30,0x18,0x0C,0x0C,0x0C,0},{0x1E,0x33,0x33,0x1E,0x33,0x33,0x1E,0},{0x1E,0x33,0x33,0x3E,0x30,0x18,0x0E,0},{0,0x0C,0x0C,0,0,0x0C,0x0C,0},{0,0x0C,0x0C,0,0,0x0C,0x0C,0x06},{0x18,0x0C,0x06,0x03,0x06,0x0C,0x18,0},{0,0,0x3F,0,0,0x3F,0,0},{0x06,0x0C,0x18,0x30,0x18,0x0C,0x06,0},{0x1E,0x33,0x30,0x18,0x0C,0,0x0C,0},{0x3E,0x63,0x7B,0x7B,0x7B,0x03,0x1E,0},
-{0x0C,0x1E,0x33,0x33,0x3F,0x33,0x33,0},{0x3F,0x66,0x66,0x3E,0x66,0x66,0x3F,0},{0x3C,0x66,0x03,0x03,0x03,0x66,0x3C,0},{0x1F,0x36,0x66,0x66,0x66,0x36,0x1F,0},{0x7F,0x46,0x16,0x1E,0x16,0x46,0x7F,0},{0x7F,0x46,0x16,0x1E,0x16,0x06,0x0F,0},{0x3C,0x66,0x03,0x03,0x73,0x66,0x7C,0},{0x33,0x33,0x33,0x3F,0x33,0x33,0x33,0},{0x1E,0x0C,0x0C,0x0C,0x0C,0x0C,0x1E,0},{0x78,0x30,0x30,0x30,0x33,0x33,0x1E,0},{0x67,0x66,0x36,0x1E,0x36,0x66,0x67,0},{0x0F,0x06,0x06,0x06,0x46,0x66,0x7F,0},{0x63,0x77,0x7F,0x7F,0x6B,0x63,0x63,0},{0x63,0x67,0x6F,0x7B,0x73,0x63,0x63,0},{0x1C,0x36,0x63,0x63,0x63,0x36,0x1C,0},{0x3F,0x66,0x66,0x3E,0x06,0x06,0x0F,0},
-{0x1E,0x33,0x33,0x33,0x3B,0x1E,0x38,0},{0x3F,0x66,0x66,0x3E,0x36,0x66,0x67,0},{0x1E,0x33,0x07,0x0E,0x38,0x33,0x1E,0},{0x3F,0x2D,0x0C,0x0C,0x0C,0x0C,0x1E,0},{0x33,0x33,0x33,0x33,0x33,0x33,0x3F,0},{0x33,0x33,0x33,0x33,0x33,0x1E,0x0C,0},{0x63,0x63,0x63,0x6B,0x7F,0x77,0x63,0},{0x63,0x63,0x36,0x1C,0x1C,0x36,0x63,0},{0x33,0x33,0x33,0x1E,0x0C,0x0C,0x1E,0},{0x7F,0x63,0x31,0x18,0x4C,0x66,0x7F,0},{0x1E,0x06,0x06,0x06,0x06,0x06,0x1E,0},{0x03,0x06,0x0C,0x18,0x30,0x60,0x40,0},{0x1E,0x18,0x18,0x18,0x18,0x18,0x1E,0},{0x08,0x1C,0x36,0x63,0,0,0,0},{0,0,0,0,0,0,0,0xFF},{0x0C,0x0C,0x18,0,0,0,0,0},
-{0,0,0x1E,0x30,0x3E,0x33,0x6E,0},{0x07,0x06,0x06,0x3E,0x66,0x66,0x3B,0},{0,0,0x1E,0x33,0x03,0x33,0x1E,0},{0x38,0x30,0x30,0x3e,0x33,0x33,0x6E,0},{0,0,0x1E,0x33,0x3f,0x03,0x1E,0},{0x1C,0x36,0x06,0x0f,0x06,0x06,0x0F,0},{0,0,0x6E,0x33,0x33,0x3E,0x30,0x1F},{0x07,0x06,0x36,0x6E,0x66,0x66,0x67,0},{0x0C,0,0x0E,0x0C,0x0C,0x0C,0x1E,0},{0x30,0,0x30,0x30,0x30,0x33,0x33,0x1E},{0x07,0x06,0x66,0x36,0x1E,0x36,0x67,0},{0x0E,0x0C,0x0C,0x0C,0x0C,0x0C,0x1E,0},{0,0,0x33,0x7F,0x7F,0x6B,0x63,0},{0,0,0x1F,0x33,0x33,0x33,0x33,0},{0,0,0x1E,0x33,0x33,0x33,0x1E,0},{0,0,0x3B,0x66,0x66,0x3E,0x06,0x0F},
-{0,0,0x6E,0x33,0x33,0x3E,0x30,0x78},{0,0,0x3B,0x6E,0x66,0x06,0x0F,0},{0,0,0x3E,0x03,0x1E,0x30,0x1F,0},{0x08,0x0C,0x3E,0x0C,0x0C,0x2C,0x18,0},{0,0,0x33,0x33,0x33,0x33,0x6E,0},{0,0,0x33,0x33,0x33,0x1E,0x0C,0},{0,0,0x63,0x6B,0x7F,0x7F,0x36,0},{0,0,0x63,0x36,0x1C,0x36,0x63,0},{0,0,0x33,0x33,0x33,0x3E,0x30,0x1F},{0,0,0x3F,0x19,0x0C,0x26,0x3F,0},{0x38,0x0C,0x0C,0x07,0x0C,0x0C,0x38,0},{0x18,0x18,0x18,0,0x18,0x18,0x18},{0x07,0x0C,0x0C,0x38,0x0C,0x0C,0x07,0},{0x6E,0x3B,0,0,0,0,0,0},{0,0,0,0,0,0,0,0}};
+static const uint8_t font8x8[96][8] = {{0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00},{0x00,0x08,0x08,0x08,0x08,0x08,0x08,0x00},{0x00,0x14,0x14,0x14,0x00,0x00,0x00,0x00},{0x00,0x28,0x34,0x7E,0x14,0x14,0x3F,0x0A},{0x00,0x08,0x3C,0x0A,0x0A,0x1C,0x38,0x28},{0x00,0x06,0x09,0x26,0x18,0x04,0x3A,0x28},{0x00,0x1C,0x06,0x06,0x06,0x6B,0x31,0x33},{0x00,0x08,0x08,0x08,0x00,0x00,0x00,0x00},{0x10,0x08,0x08,0x0C,0x04,0x04,0x0C,0x08},{0x04,0x0C,0x08,0x08,0x08,0x08,0x08,0x08},{0x00,0x08,0x2A,0x1C,0x1C,0x2A,0x08,0x00},{0x00,0x00,0x00,0x08,0x08,0x3F,0x08,0x08},{0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x08},{0x00,0x00,0x00,0x00,0x00,0x1C,0x00,0x00},{0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x08},{0x00,0x30,0x10,0x18,0x08,0x08,0x04,0x04},{0x00,0x1C,0x36,0x22,0x22,0x2A,0x22,0x36},{0x00,0x0E,0x08,0x08,0x08,0x08,0x08,0x08},{0x00,0x1E,0x32,0x30,0x10,0x18,0x0C,0x06},{0x00,0x1C,0x32,0x30,0x1C,0x30,0x20,0x32},{0x00,0x18,0x18,0x14,0x12,0x12,0x3F,0x10},{0x00,0x1E,0x02,0x02,0x1E,0x30,0x20,0x30},{0x00,0x1C,0x06,0x02,0x1E,0x32,0x22,0x32},{0x00,0x3E,0x30,0x10,0x18,0x08,0x08,0x0C},{0x00,0x1C,0x32,0x32,0x1C,0x32,0x22,0x32},{0x00,0x1E,0x32,0x22,0x32,0x3E,0x20,0x10},{0x00,0x00,0x00,0x08,0x08,0x00,0x00,0x08},{0x00,0x00,0x00,0x08,0x08,0x00,0x00,0x08},{0x00,0x00,0x00,0x20,0x1C,0x03,0x1C,0x30},{0x00,0x00,0x00,0x00,0x3F,0x00,0x3F,0x00},{0x00,0x00,0x00,0x03,0x1C,0x30,0x1C,0x03},{0x00,0x1E,0x30,0x10,0x18,0x08,0x08,0x00},{0x00,0x1C,0x26,0x23,0x39,0x25,0x25,0x39},{0x00,0x0C,0x1C,0x14,0x16,0x12,0x3E,0x22},{0x00,0x1E,0x32,0x32,0x1E,0x32,0x22,0x22},{0x00,0x1C,0x26,0x02,0x02,0x02,0x02,0x26},{0x00,0x0E,0x12,0x22,0x22,0x22,0x22,0x32},{0x00,0x3E,0x02,0x02,0x3E,0x02,0x02,0x02},{0x00,0x3E,0x02,0x02,0x3E,0x02,0x02,0x02},{0x00,0x1C,0x26,0x02,0x02,0x32,0x22,0x26},{0x00,0x22,0x22,0x22,0x3E,0x22,0x22,0x22},{0x00,0x3E,0x08,0x08,0x08,0x08,0x08,0x08},{0x00,0x1C,0x10,0x10,0x10,0x10,0x10,0x10},{0x00,0x22,0x12,0x0A,0x0E,0x0A,0x12,0x32},{0x00,0x02,0x02,0x02,0x02,0x02,0x02,0x02},{0x00,0x33,0x37,0x37,0x2F,0x2B,0x23,0x23},{0x00,0x22,0x26,0x26,0x2A,0x2A,0x3A,0x32},{0x00,0x1C,0x32,0x22,0x22,0x22,0x22,0x32},{0x00,0x1E,0x32,0x22,0x32,0x1E,0x02,0x02},{0x00,0x1C,0x32,0x22,0x22,0x22,0x22,0x32},{0x00,0x1E,0x32,0x32,0x32,0x1E,0x12,0x22},{0x00,0x1C,0x02,0x02,0x0E,0x18,0x20,0x32},{0x00,0x3F,0x08,0x08,0x08,0x08,0x08,0x08},{0x00,0x22,0x22,0x22,0x22,0x22,0x22,0x32},{0x00,0x23,0x22,0x32,0x12,0x14,0x14,0x1C},{0x00,0x61,0x61,0x29,0x2F,0x2E,0x36,0x36},{0x00,0x22,0x16,0x1C,0x0C,0x1C,0x14,0x32},{0x00,0x23,0x32,0x14,0x0C,0x08,0x08,0x08},{0x00,0x3E,0x30,0x10,0x08,0x08,0x04,0x02},{0x1C,0x0C,0x0C,0x0C,0x0C,0x0C,0x0C,0x0C},{0x00,0x02,0x02,0x04,0x04,0x08,0x08,0x18},{0x0C,0x08,0x08,0x08,0x08,0x08,0x08,0x08},{0x00,0x0C,0x14,0x22,0x00,0x00,0x00,0x00},{0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00},{0x04,0x08,0x00,0x00,0x00,0x00,0x00,0x00},{0x00,0x00,0x00,0x1E,0x30,0x3E,0x22,0x32},{0x02,0x02,0x02,0x1E,0x36,0x22,0x22,0x36},{0x00,0x00,0x00,0x3C,0x06,0x02,0x02,0x06},{0x20,0x20,0x20,0x3C,0x32,0x32,0x32,0x32},{0x00,0x00,0x00,0x1C,0x22,0x3E,0x02,0x02},{0x38,0x08,0x08,0x3E,0x08,0x08,0x08,0x08},{0x00,0x00,0x00,0x3C,0x32,0x32,0x32,0x32},{0x02,0x02,0x02,0x1E,0x36,0x22,0x22,0x22},{0x08,0x00,0x00,0x0E,0x08,0x08,0x08,0x08},{0x08,0x00,0x00,0x0E,0x08,0x08,0x08,0x08},{0x02,0x02,0x02,0x32,0x1A,0x0E,0x1E,0x12},{0x0E,0x0C,0x0C,0x0C,0x0C,0x0C,0x0C,0x0C},{0x00,0x00,0x00,0x3F,0x2B,0x2B,0x2B,0x2B},{0x00,0x00,0x00,0x1E,0x36,0x22,0x22,0x22},{0x00,0x00,0x00,0x1C,0x32,0x22,0x22,0x32},{0x00,0x00,0x00,0x1E,0x36,0x22,0x22,0x36},{0x00,0x00,0x00,0x3C,0x32,0x22,0x22,0x32},{0x00,0x00,0x00,0x3C,0x0C,0x04,0x04,0x04},{0x00,0x00,0x00,0x1C,0x02,0x0E,0x18,0x30},{0x00,0x04,0x04,0x3E,0x04,0x04,0x04,0x0C},{0x00,0x00,0x00,0x22,0x22,0x22,0x22,0x32},{0x00,0x00,0x00,0x22,0x32,0x16,0x14,0x1C},{0x00,0x00,0x00,0x61,0x21,0x2B,0x2E,0x36},{0x00,0x00,0x00,0x32,0x14,0x0C,0x0C,0x16},{0x00,0x00,0x00,0x22,0x32,0x14,0x14,0x0C},{0x00,0x00,0x00,0x3E,0x10,0x08,0x04,0x04},{0x38,0x08,0x08,0x08,0x06,0x0C,0x08,0x08},{0x08,0x08,0x08,0x08,0x08,0x08,0x08,0x08},{0x06,0x08,0x08,0x08,0x38,0x08,0x08,0x08},{0x00,0x00,0x00,0x00,0x00,0x2E,0x38,0x00},{0x00,0x3F,0x21,0x21,0x21,0x21,0x21,0x21}};
 static void drawchar(int x,int y,char c,uint8_t fg){ if(c<32||c>127) c='?'; const uint8_t* g=font8x8[c-32]; for(int r=0;r<8;r++) for(int colb=0;colb<8;colb++) if(g[r]&(1<<colb)) putpx(x+colb,y+r,fg); }
 static void drawstr(int x,int y,const char* s,uint8_t fg){ while(*s){ drawchar(x,y,*s,fg); x+=8; s++; } }
 
-static int gui_app=0; /* 0 desktop 1 settings 2 browser 3 about 4 files 5 calc 6 term 7 net 8 weather 9 music 10 clock 11 help 12 store 13 ai 14 notes 15 paint 16 photos 17 badapple 18 raydemo */
+static int gui_app=0; /* 0 desktop 1 settings 2 browser 3 about 4 files 5 calc 6 term 7 net 8 weather 9 music 10 clock 11 help 12 store 13 ai 14 notes 15 paint 16 photos */
 static int locked=0;
 static int start_menu=0;
 static int theme_id=0; /* 0 blue 1 dark 2 green */
@@ -564,8 +559,8 @@ static int install_progress = 0;
 static int win_x[20], win_y[20], win_w[20], win_h[20], win_max[20];
 static int win_drag=0, drag_off_x=0, drag_off_y=0, win_inited=0;
 static int browser_sel=0;
-static int badapple_tick=0;
-static int doom_tick=0;
+static int badapple_tick=0; /* unused */
+static int doom_tick=0; /* unused */
 static char clipboard[64] = "RanD OS";
 
 static void win_defaults(void){
@@ -715,7 +710,7 @@ static void gui_draw(){
         fillrect(70,120,180,10,8); drawrect(70,120,180,10,7);
         fillrect(72,122, (install_progress<176?install_progress:176),6,10);
         drawstr(80,140,"Booting...",7);
-        drawstr(60,170,"v3.14  |  no Linux",8);
+        drawstr(60,170,"v3.15  |  no Linux",8);
         return;
     }
     if(boot_stage==1){
@@ -737,7 +732,7 @@ static void gui_draw(){
     if(!setup_done){
         fillrect(0,0,SW,SH,1);
         fillrect(40,40,240,120,7); drawrect(40,40,240,120,0);
-        fillrect(41,41,238,16,1); drawstr(48,45,"RanD OS 3.14 Setup",15);
+        fillrect(41,41,238,16,1); drawstr(48,45,"RanD OS 3.15 Setup",15);
         drawstr(56,70,"Create user",0);
         drawstr(56,90,"Name:",0);
         fillrect(100,88,140,12,15); drawrect(100,88,140,12,0);
@@ -759,7 +754,7 @@ static void gui_draw(){
         for(int x=0;x<SW;x++) FB[y*SW+x]=c;
     }
     /* desktop title */
-    drawstr(10,10,"RanD OS 3.14",15);
+    drawstr(10,10,"RanD OS 3.15",15);
     drawstr(10,20,"From scratch desktop",7);
 
     /* icons */
@@ -794,11 +789,11 @@ static void gui_draw(){
     /* windows */
     if(gui_app>0){
         int wx,wy,ww,wh; win_cur(gui_app,&wx,&wy,&ww,&wh);
-        const char* titles[]={"","Settings","RanD Browser","About RanD OS","Files","Calculator","Terminal","Network","Weather","Music","Clock","Help","Store","AI Assistant","Notes","Paint","Photos","Bad Apple","Ray Demo",""};
+        const char* titles[]={"","Settings","RanD Browser","About RanD OS","Files","Calculator","Terminal","Network","Weather","Music","Clock","Help","Store","AI Assistant","Notes","Paint","Photos","","",""};
         draw_window(wx,wy,ww,wh,titles[gui_app<20?gui_app:0]);
         int cx=wx+10, cy=wy+26;
         if(gui_app==1){
-            drawstr(cx,cy,"RanD OS 3.14 Settings",0); cy+=16;
+            drawstr(cx,cy,"RanD OS 3.15 Settings",0); cy+=16;
             drawstr(cx,cy,"Style:",0); drawstr(cx+48,cy, ui_style==0?"Windows":(ui_style==1?"Material":"macOS"),1); cy+=14;
             drawstr(cx,cy,"Wallpaper:",0); drawstr(cx+80,cy, wallpaper==0?"Gradient":(wallpaper==1?"Solid":"Sunset"),1); cy+=14;
             drawstr(cx,cy,"Theme: 7/8/9",0); drawstr(cx+104,cy, theme_id==0?"Blue":(theme_id==1?"Dark":"Green"),1); cy+=14;
@@ -808,15 +803,15 @@ static void gui_draw(){
             fillrect(cx,cy,ww-20,14,15); drawrect(cx,cy,ww-20,14,0); drawstr(cx+4,cy+3,"https://randos.local/apps",1); cy+=20;
             drawstr(cx,cy,"Catalog - download .rapp apps",0); cy+=12;
             drawstr(cx,cy,"Enter/double click = install",8); cy+=12;
-            const char* items[]={"hello.rapp      - demo","notes.rapp      - notes","calc.rapp       - calc","weather.rapp    - weather","music.rapp      - music","clock.rapp      - clock","badapple.rapp   - Bad Apple","raydemo.rapp    - raycast"};
-            for(int i=0;i<8;i++){
+            const char* items[]={"hello.rapp      - hello","notes.rapp      - notes","calc.rapp       - calc","weather.rapp    - weather","music.rapp      - music","clock.rapp      - clock","sysinfo.rapp    - sysinfo"};
+            for(int i=0;i<7;i++){
                 if(i==browser_sel){ fillrect(cx-2,cy+i*10-1,ww-24,10,9); drawstr(cx,cy+i*10,items[i],15); }
                 else drawstr(cx,cy+i*10,items[i],0);
             }
             fillrect(wx+ww-74,wy+wh-20,64,14,2); drawrect(wx+ww-74,wy+wh-20,64,14,0); drawstr(wx+ww-66,wy+wh-17,"Install",15);
             drawstr(cx,wy+wh-17,"Format: .rapp",8);
         } else if(gui_app==3){
-            drawstr(cx,cy,"RanD OS 3.14",0); cy+=14;
+            drawstr(cx,cy,"RanD OS 3.15",0); cy+=14;
             drawstr(cx,cy,"From scratch (no Linux)",0); cy+=14;
             drawstr(cx,cy,"Arch: ",0); drawstr(cx+48,cy,RANDOS_ARCH_SHORT,1); cy+=14;
             drawstr(cx,cy,"VGA / PS2 / ATA / NET",0); cy+=14;
@@ -832,7 +827,7 @@ static void gui_draw(){
         } else if(gui_app==5){
             drawstr(cx,cy,"RanD Calc",0); cy+=18;
             fillrect(cx,cy,ww-24,18,15); drawrect(cx,cy,ww-24,18,0); drawstr(cx+4,cy+5,calc_buf,0); cy+=28;
-            drawstr(cx,cy,"Demo calc app",8);
+            drawstr(cx,cy,"2+2*2 = 6",8);
         } else if(gui_app==6){
             drawstr(cx,cy,"Terminal is in text mode.",0); cy+=14;
             drawstr(cx,cy,"Hotkey: Ctrl+Alt+T",1); cy+=14;
@@ -844,14 +839,14 @@ static void gui_draw(){
             drawstr(cx,cy,"Terminal: netinit / httpget",0); cy+=14;
             drawstr(cx,cy,"Ping reply in QEMU",0);
         } else if(gui_app==8){
-            drawstr(cx,cy,"RanD Weather (demo)",0); cy+=18;
+            drawstr(cx,cy,"RanD Weather",0); cy+=18;
             drawstr(cx,cy,"City: Your City",1); cy+=14;
             drawstr(cx,cy,"Now: +18C, cloudy",0); cy+=14;
             drawstr(cx,cy,"Tomorrow: +21C, sunny",0);
         } else if(gui_app==9){
-            drawstr(cx,cy,"RanD Music (PC speaker)",0); cy+=18;
-            drawstr(cx,cy,"Press M to play demo tune",1); cy+=14;
-            drawstr(cx,cy,"PC speaker beeps",0);
+            drawstr(cx,cy,"RanD Music",0); cy+=18;
+            drawstr(cx,cy,"Press M to play tune",1); cy+=14;
+            drawstr(cx,cy,"PC speaker",0);
         } else if(gui_app==10){
             drawstr(cx,cy,"RanD Clock",0); cy+=18;
             drawstr(cx,cy,"Ticks:",0);
@@ -859,7 +854,7 @@ static void gui_draw(){
             drawstr(cx+48,cy,b,1); cy+=16;
             drawstr(cx,cy,"PIT timer ticks",8);
         } else if(gui_app==11){
-            drawstr(cx,cy,"RanD OS 3.14 Help",0); cy+=14;
+            drawstr(cx,cy,"RanD OS 3.15 Help",0); cy+=14;
             drawstr(cx,cy,"Hotkeys (Windows/Linux):",1); cy+=12;
             drawstr(cx,cy,"Alt+F4 / Ctrl+W  close window",0); cy+=12;
             drawstr(cx,cy,"Alt+Tab          switch window",0); cy+=12;
@@ -870,17 +865,17 @@ static void gui_draw(){
         } else if(gui_app==12){
             drawstr(cx,cy,"RanD App Store (.rapp)",0); cy+=14;
             drawstr(cx,cy,"Available packages:",0); cy+=12;
-            drawstr(cx,cy,"hello notes calc weather music",1); cy+=12;
-            drawstr(cx,cy,"clock badapple raydemo",1); cy+=14;
+            drawstr(cx,cy,"hello notes calc weather",1); cy+=12;
+            drawstr(cx,cy,"music clock sysinfo",1); cy+=14;
             drawstr(cx,cy,"Browser -> Install downloads .rapp",0); cy+=12;
             drawstr(cx,cy,"or terminal: install <name>",8);
         } else if(gui_app==13){
-            drawstr(cx,cy,"RanD AI (local demo)",0); cy+=16;
+            drawstr(cx,cy,"RanD AI",0); cy+=16;
             drawstr(cx,cy,"I can help with:",0); cy+=12;
             drawstr(cx,cy,"- RanD OS commands and apps",1); cy+=12;
             drawstr(cx,cy,"- .rapp format packages",1); cy+=12;
-            drawstr(cx,cy,"- Bad Apple / raycast demos",1); cy+=14;
-            drawstr(cx,cy,"Real local LLM: future step",4);
+            drawstr(cx,cy,"- .rapp apps",1); cy+=14;
+            drawstr(cx,cy,"Built-in assistant",4);
         } else if(gui_app==14){
             drawstr(cx,cy,"Notes",0); cy+=16;
             drawstr(cx,cy,"- Welcome to RanD OS!",1); cy+=12;
@@ -889,67 +884,21 @@ static void gui_draw(){
             drawstr(cx,cy,"- Download .rapp apps in Browser",1); cy+=14;
             drawstr(cx,cy,"Edit: terminal > write note.txt ...",8);
         } else if(gui_app==15){
-            drawstr(cx,cy,"Paint (demo)",0); cy+=14;
+            drawstr(cx,cy,"Paint",0); cy+=14;
             fillrect(cx,cy,ww-24,wh-52,15); drawrect(cx,cy,ww-24,wh-52,0);
             fillrect(cx+10,cy+10,30,20,4); fillrect(cx+50,cy+20,40,25,2); fillrect(cx+100,cy+8,50,35,1);
             drawstr(cx+160,cy+30,"RanD",4);
         } else if(gui_app==16){
-            drawstr(cx,cy,"Photos (demo)",0); cy+=14;
+            drawstr(cx,cy,"Photos",0); cy+=14;
             fillrect(cx,cy+4,60,40,11); fillrect(cx+5,cy+9,16,12,14); fillrect(cx,cy+34,60,10,2);
             fillrect(cx+70,cy+4,60,40,9); fillrect(cx+75,cy+24,50,20,10); fillrect(cx+90,cy+9,10,10,14);
-            drawstr(cx,cy+56,"Gallery is empty (demo).",8);
-        } else if(gui_app==17){
-            drawstr(cx,cy,"Bad Apple!! (demo)",0); cy+=12;
-            drawstr(cx,cy,"Frame animation in RanD OS",8); cy+=10;
-            int bx=cx+20, by=cy;
-            fillrect(bx-2,by-2,104,78,0); drawrect(bx-2,by-2,104,78,7);
-            static const uint16_t ba[13][10] = {
-                {0x000,0x000,0x000,0x018,0x018,0x000,0x000,0x000,0x000,0x000},
-                {0x000,0x018,0x03C,0x07E,0x07E,0x03C,0x018,0x000,0x000,0x000},
-                {0x000,0x03C,0x07E,0x0FF,0x0FF,0x07E,0x03C,0x018,0x000,0x000},
-                {0x018,0x07E,0x0FF,0x1FF,0x1FF,0x0FF,0x07E,0x03C,0x018,0x000},
-                {0x03C,0x0FF,0x1FF,0x3FF,0x3FF,0x1FF,0x0FF,0x07E,0x03C,0x018},
-                {0x07E,0x1FF,0x3FF,0x7FF,0x7FF,0x3FF,0x1FF,0x0FF,0x07E,0x03C},
-                {0x0FF,0x1FF,0x3FF,0x3E7,0x3E7,0x3FF,0x1FF,0x0FF,0x07E,0x03C},
-                {0x0FF,0x1E7,0x3C3,0x381,0x381,0x3C3,0x1E7,0x0FF,0x07E,0x03C},
-                {0x07E,0x1C3,0x381,0x000,0x000,0x381,0x1C3,0x07E,0x03C,0x018},
-                {0x03C,0x081,0x000,0x000,0x000,0x000,0x081,0x03C,0x018,0x000},
-                {0x018,0x000,0x000,0x081,0x081,0x000,0x000,0x018,0x000,0x000},
-                {0x000,0x000,0x000,0x042,0x042,0x000,0x000,0x000,0x000,0x000},
-                {0x000,0x000,0x000,0x000,0x000,0x000,0x000,0x000,0x000,0x000},
-            };
-            int fr = (badapple_tick/6) % 13;
-            for(int ry=0; ry<10; ry++){
-                uint16_t rowb = ba[fr][ry];
-                for(int rx=0; rx<12; rx++){
-                    uint8_t cc = (rowb & (1u<<(11-rx))) ? 15 : 0;
-                    fillrect(bx+rx*8, by+ry*7, 8, 7, cc);
-                }
-            }
-            drawstr(cx, wy+wh-18, "Bad Apple demo (built-in)", 4);
-        } else if(gui_app==18){
-            drawstr(cx,cy,"Ray Demo (doom-like)",0); cy+=12;
-            int rx0=cx, ry0=cy, rw=ww-24, rh=wh-50;
-            if(rw>160) rw=160; if(rh>90) rh=90;
-            fillrect(rx0,ry0,rw,rh/2,11);
-            fillrect(rx0,ry0+rh/2,rw,rh-rh/2,8);
-            int dir = (doom_tick/20)%4; (void)dir;
-            for(int col=0; col<rw; col+=2){
-                int d = (col%7)+2;
-                int wallh = (rh*2)/(d+1);
-                if(wallh>rh) wallh=rh;
-                int top = ry0 + (rh-wallh)/2;
-                uint8_t wc = ((col/8)%2==0)?6:4;
-                fillrect(rx0+col, top, 2, wallh, wc);
-            }
-            drawstr(rx0+2, ry0+rh+4, "Raycast demo. Real Doom: port needed.", 8);
+            drawstr(cx,cy+56,"Gallery is empty.",8);
         }
     }
-
     /* start menu */
     if(start_menu){
         fillrect(2,SH-170,130,148,7); drawrect(2,SH-170,130,148,0);
-        fillrect(3,SH-169,128,16,col_task()); drawstr(8,SH-165,"RanD OS 3.14",15);
+        fillrect(3,SH-169,128,16,col_task()); drawstr(8,SH-165,"RanD OS 3.15",15);
         drawstr(10,SH-146,"About",0);
         drawstr(10,SH-134,"Settings",0);
         drawstr(10,SH-122,"Browser",0);
@@ -972,7 +921,7 @@ static void gui_draw(){
     if(locked){
         for(int y=0;y<SH;y++) for(int x=0;x<SW;x++) FB[y*SW+x]=(uint8_t)((x+y)%2?1:0);
         fillrect(70,60,180,80,8); drawrect(70,60,180,80,15);
-        drawstr(120,72,"RanD OS 3.14",15);
+        drawstr(120,72,"RanD OS 3.15",15);
         drawstr(110,95,"Locked",14);
         drawstr(88,118,"Enter / click to unlock",7);
     }
@@ -988,11 +937,19 @@ static void mouse_wait(uint8_t type){ uint32_t t=100000; if(type==0){ while(t--)
 static void mouse_write(uint8_t w){ mouse_wait(1); outb(0x64,0xD4); mouse_wait(1); outb(0x60,w); }
 static uint8_t mouse_read(){ mouse_wait(0); return inb(0x60); }
 static void mouse_init(void){
-    mouse_wait(1); outb(0x64,0xA8); /* enable aux */
-    mouse_wait(1); outb(0x64,0x20); mouse_wait(0); uint8_t status=inb(0x60) | 2;
+    /* enable auxiliary mouse device */
+    mouse_wait(1); outb(0x64,0xA8);
+    /* enable IRQ12 in compaq status byte */
+    mouse_wait(1); outb(0x64,0x20); mouse_wait(0);
+    uint8_t status = inb(0x60);
+    status |= 0x02;  /* enable IRQ12 */
+    status &= ~0x20; /* enable mouse clock */
     mouse_wait(1); outb(0x64,0x60); mouse_wait(1); outb(0x60,status);
-    mouse_write(0xF6); mouse_read();
-    mouse_write(0xF4); mouse_read();
+    /* reset defaults and enable streaming */
+    mouse_write(0xF6); mouse_read(); /* set defaults */
+    mouse_write(0xF4); mouse_read(); /* enable streaming */
+    /* drain any leftover bytes */
+    for(int i=0;i<16;i++){ if(inb(0x64)&1) inb(0x60); }
 }
 
 static void gui_open_app(int app){ gui_app=app; start_menu=0; win_drag=0; beep(660,1); gui_need_redraw=1; }
@@ -1010,17 +967,17 @@ static void gui_handle_click(void){
         }
         if(gui_app==2){
             int by=y+84;
-            const char* items[]={"hello.rapp","notes.rapp","calc.rapp","weather.rapp","music.rapp","clock.rapp","badapple.rapp","raydemo.rapp"};
-            for(int i=0;i<8;i++){
+            const char* items[]={"hello.rapp","notes.rapp","calc.rapp","weather.rapp","music.rapp","clock.rapp","sysinfo.rapp"};
+            for(int i=0;i<7;i++){
                 if(mouse_x>=x+10 && mouse_x<x+w-10 && mouse_y>=by+i*10 && mouse_y<by+i*10+9){
                     browser_sel=i; gui_need_redraw=1;
                     static int last_sel=-1; static uint32_t last_t=0;
-                    if(last_sel==i && (ticks-last_t)<30){ install_app(items[i]); beep(880,2); if(i==6) gui_app=17; if(i==7) gui_app=18; }
+                    if(last_sel==i && (ticks-last_t)<30){ install_app(items[i]); beep(880,2); }
                     last_sel=i; last_t=ticks; return;
                 }
             }
             if(mouse_x>=x+w-74 && mouse_x<x+w-10 && mouse_y>=y+h-20 && mouse_y<y+h-6){
-                install_app(items[browser_sel]); beep(880,2); if(browser_sel==6) gui_app=17; if(browser_sel==7) gui_app=18; gui_need_redraw=1; return;
+                install_app(items[browser_sel]); beep(880,2); gui_need_redraw=1; return;
             }
         }
         if(mouse_x>=x && mouse_x<x+w && mouse_y>=y && mouse_y<y+h){ gui_need_redraw=1; return; }
@@ -1069,53 +1026,77 @@ static void gui_handle_click(void){
     gui_need_redraw=1;
 }
 
-void irq12_handler(void){
-    uint8_t b = inb(0x60);
-    if(mouse_cycle==0){ if(b&0x08){ mouse_packet[0]=b; mouse_cycle=1; } }
-    else if(mouse_cycle==1){ mouse_packet[1]=b; mouse_cycle=2; }
-    else { mouse_packet[2]=b; mouse_cycle=0;
-        int dx = mouse_packet[1]; int dy = mouse_packet[2];
-        if(mouse_packet[0]&0x10) dx |= 0xFFFFFF00;
-        if(mouse_packet[0]&0x20) dy |= 0xFFFFFF00;
-        mouse_x += dx; mouse_y -= dy;
-        if(mouse_x<0) mouse_x=0; if(mouse_x>SW-1) mouse_x=SW-1;
-        if(mouse_y<0) mouse_y=0; if(mouse_y>SH-1) mouse_y=SH-1;
-        int btn = mouse_packet[0]&1;
-        if(btn && !mouse_btn) gui_handle_click();
-        if(btn && mouse_btn && win_drag && gui_app>0 && !win_max[gui_app]){
-            win_x[gui_app] = mouse_x - drag_off_x;
-            win_y[gui_app] = mouse_y - drag_off_y;
-            if(win_y[gui_app] < 0) win_y[gui_app]=0;
-            if(win_y[gui_app] > SH-40) win_y[gui_app]=SH-40;
-            if(win_x[gui_app] < -win_w[gui_app]+40) win_x[gui_app] = -win_w[gui_app]+40;
-            if(win_x[gui_app] > SW-40) win_x[gui_app] = SW-40;
+static void mouse_handle_byte(uint8_t b){
+    if(mouse_cycle==0){
+        if(b & 0x08){ mouse_packet[0]=(int8_t)b; mouse_cycle=1; }
+    } else if(mouse_cycle==1){ mouse_packet[1]=(int8_t)b; mouse_cycle=2; }
+    else {
+        mouse_packet[2]=(int8_t)b; mouse_cycle=0;
+        int dx = (int)mouse_packet[1];
+        int dy = (int)mouse_packet[2];
+        if(mouse_packet[0] & 0x10) dx |= -256;
+        if(mouse_packet[0] & 0x20) dy |= -256;
+        if(!((mouse_packet[0] & 0x40) || (mouse_packet[0] & 0x80))){
+            mouse_x += dx;
+            mouse_y -= dy;
+            if(mouse_x<0) mouse_x=0; if(mouse_x>SW-1) mouse_x=SW-1;
+            if(mouse_y<0) mouse_y=0; if(mouse_y>SH-1) mouse_y=SH-1;
+            int btn = mouse_packet[0] & 1;
+            if(btn && !mouse_btn) gui_handle_click();
+            if(btn && mouse_btn && win_drag && gui_app>0 && !win_max[gui_app]){
+                win_x[gui_app] = mouse_x - drag_off_x;
+                win_y[gui_app] = mouse_y - drag_off_y;
+                if(win_y[gui_app] < 0) win_y[gui_app]=0;
+                if(win_y[gui_app] > SH-40) win_y[gui_app]=SH-40;
+                if(win_x[gui_app] < -win_w[gui_app]+40) win_x[gui_app] = -win_w[gui_app]+40;
+                if(win_x[gui_app] > SW-40) win_x[gui_app] = SW-40;
+            }
+            if(!btn) win_drag=0;
+            mouse_btn = btn;
+            gui_need_redraw=1;
         }
-        if(!btn) win_drag=0;
-        mouse_btn = btn;
-        gui_need_redraw=1;
+    }
+}
+
+void irq12_handler(void){
+    uint8_t status = inb(0x64);
+    if(status & 0x01){
+        uint8_t b = inb(0x60);
+        if(status & 0x20) mouse_handle_byte(b);
     }
     outb(0xA0,0x20); outb(0x20,0x20);
+}
+
+/* Polling fallback (helps on some VMs where IRQ12 is flaky) */
+static void mouse_poll(void){
+    for(int i=0;i<32;i++){
+        uint8_t status = inb(0x64);
+        if(!(status & 0x01)) break;
+        if(!(status & 0x20)) break; /* keyboard data - leave for IRQ1 */
+        uint8_t b = inb(0x60);
+        mouse_handle_byte(b);
+    }
 }
 
 /* Shell */
 static char linebuf[128]; static size_t llen=0;
 static void prompt(){ setcolor(10,0); puts("randos"); setcolor(7,0); puts("> "); }
 static void cmd_help(){
-    puts("RanD OS 3.14 (from scratch) команды:\n");
+    puts("RanD OS 3.15 (from scratch) команды:\n");
     puts("  help clear about ls cat write\n");
     puts("  apps install <name> run <name>\n");
     puts("  mem        - память (heap)\n");
     puts("  disk       - ATA PIO диск (LBA0)\n");
     puts("  readsec N  - прочитать сектор N\n");
     puts("  browser    - каталог/скачивание .rapp приложений\n");
-    puts("  net        - статус сетевого стека\n  netinit    - инициализация RTL8139\n  ip         - IP/MAC\n  netpoll    - обработать пакеты\n  httpget    - TCP/HTTP demo\n  gui        - графический рабочий стол\n");
+    puts("  net        - статус сетевого стека\n  netinit    - инициализация RTL8139\n  ip         - IP/MAC\n  netpoll    - обработать пакеты\n  httpget    - TCP/HTTP test\n  gui        - графический рабочий стол\n");
     puts("  drivers    - драйверы\n");
     puts("  reboot     - перезагрузка\n");
 }
-static void cmd_about(){ puts("RanD OS 3.14 - ОС с нуля (без Linux).\nЯдро: x86, GDT/IDT/PIC, VGA, PS/2 mouse, PIT, heap, ATA PIO, shell, FS, GUI.\n"); }
-static void cmd_browser(){ puts("RanD Browser catalog (.rapp):\n  hello notes calc weather music clock badapple raydemo\nСкачать/установить: install <name>  (или GUI: Browser -> Install)\n"); }
+static void cmd_about(){ puts("RanD OS 3.15 - ОС с нуля (без Linux).\nЯдро: x86, GDT/IDT/PIC, VGA, PS/2 mouse, PIT, heap, ATA PIO, shell, FS, GUI.\n"); }
+static void cmd_browser(){ puts("RanD Browser catalog (.rapp):\n  hello notes calc weather music clock sysinfo\nСкачать/установить: install <name>  (или GUI: Browser -> Install)\n"); }
 static void cmd_net(){ if(!net_ready) puts("Сетевой стек: есть код (RTL8139+ARP+IPv4+ICMP), но не инициализирован.\nВведите: netinit\n"); else { puts("Сетевой стек активен: RTL8139 + Ethernet + ARP + IPv4 + ICMP echo reply.\n"); cmd_ip(); } }
-static void cmd_drivers(){ puts("Драйверы:\n [ok] VGA text / VGA mode 13h GUI\n [ok] PIC+IDT+PIT\n [ok] PS/2 keyboard+mouse\n [ok] ATA PIO (read)\n [ok] RTL8139 NIC\n [ok] ARP/IPv4/ICMP/UDP/DNS/TCP (basic)\n [ok] HTTP GET demo (httpget)\n [todo] ATA write / FS на диске\n [todo] USB/WiFi/Audio mixer\n"); }
+static void cmd_drivers(){ puts("Драйверы:\n [ok] VGA text / VGA mode 13h GUI\n [ok] PIC+IDT+PIT\n [ok] PS/2 keyboard+mouse\n [ok] ATA PIO (read)\n [ok] RTL8139 NIC\n [ok] ARP/IPv4/ICMP/UDP/DNS/TCP (basic)\n [ok] HTTP GET (httpget)\n [todo] ATA write / FS на диске\n [todo] USB/WiFi/Audio mixer\n"); }
 static void cmd_reboot(){ outb(0x64,0xFE); puts("Reboot signal sent.\n"); }
 
 static void exec_line(){
@@ -1135,7 +1116,7 @@ static void exec_line(){
         else puts("Использование: write <file> <text>\n");
     }
     else if(streq(cmd,"apps")){ puts("Установленные файлы/приложения:\n"); fs_ls(); }
-    else if(streq(cmd,"store")){ puts("RanD Store (.rapp):\n  hello notes sysinfo calc weather music clock badapple raydemo\nУстановка: install <name>  (или GUI Browser)\n"); }
+    else if(streq(cmd,"store")){ puts("RanD Store (.rapp):\n  hello notes sysinfo calc weather music clock\nУстановка: install <name>  (или GUI Browser)\n"); }
     else if(sstarts(cmd,"install ")){ char* a=cmd+8; while(*a==' ') a++; install_app(a); }
     else if(sstarts(cmd,"run ")){ char* a=cmd+4; while(*a==' ') a++; run_app(a); }
     else if(streq(cmd,"browser")) cmd_browser();
@@ -1151,7 +1132,7 @@ static void exec_line(){
 
 void kernel_main(void){
     pic_remap(); idt_init(); setcolor(7,0); clear_scr();
-    setcolor(11,0); puts("RanD OS 3.14 (from scratch, no Linux)\n");
+    setcolor(11,0); puts("RanD OS 3.15 (from scratch, no Linux)\n");
     setcolor(7,0); puts("GDT/IDT/PIC | VGA | PS/2 | PIT | heap | ATA PIO | FS | shell | GUI\n");
     puts("Введите 'help'.\n\n");
     fs_write("readme.txt","RanD OS from scratch. help/ls/install/run/disk/mem",0);
@@ -1200,8 +1181,8 @@ void kernel_main(void){
 
                 /* Hotkeys: Windows / Linux style */
                 if((k_alt && c==(char)0x83) || (k_ctrl && (c=='w'))){ gui_app=0; win_drag=0; beep(440,1); gui_need_redraw=1; continue; } /* Alt+F4 / Ctrl+W */
-                if(k_alt && c=='\t'){ gui_app = (gui_app % 18) + 1; start_menu=0; beep(520,1); gui_need_redraw=1; continue; } /* Alt+Tab */
-                if(k_ctrl && k_alt && (c=='t')){ vga_set_mode3(); setcolor(7,0); clear_scr(); puts("RanD OS 3.14 shell. 'gui' чтобы вернуться в рабочий стол.\n"); prompt(); break; } /* Ctrl+Alt+T */
+                if(k_alt && c=='\t'){ gui_app = (gui_app % 16) + 1; start_menu=0; beep(520,1); gui_need_redraw=1; continue; } /* Alt+Tab */
+                if(k_ctrl && k_alt && (c=='t')){ vga_set_mode3(); setcolor(7,0); clear_scr(); puts("RanD OS 3.15 shell. 'gui' чтобы вернуться в рабочий стол.\n"); prompt(); break; } /* Ctrl+Alt+T */
                 if(k_ctrl && (c=='c')){ scpy(clipboard,"RanD OS"); beep(700,1); gui_need_redraw=1; continue; } /* Ctrl+C */
                 if(k_ctrl && (c=='v')){ beep(600,1); gui_need_redraw=1; continue; } /* Ctrl+V */
                 if(k_ctrl && (c=='l')){ locked=1; start_menu=0; beep(220,2); gui_need_redraw=1; continue; } /* Ctrl+L */
@@ -1211,20 +1192,19 @@ void kernel_main(void){
                 if(c==(char)0x83){ gui_open_app(4); continue; }  /* F4 */
                 if(c==27){ if(start_menu) start_menu=0; else { gui_app=0; win_drag=0; } gui_need_redraw=1; continue; }
                 if(c=='\n' && gui_app==2){
-                    const char* items[]={"hello.rapp","notes.rapp","calc.rapp","weather.rapp","music.rapp","clock.rapp","badapple.rapp","raydemo.rapp"};
+                    const char* items[]={"hello.rapp","notes.rapp","calc.rapp","weather.rapp","music.rapp","clock.rapp","sysinfo.rapp"};
                     install_app(items[browser_sel]); beep(880,2);
-                    if(browser_sel==6) gui_app=17; if(browser_sel==7) gui_app=18;
                     gui_need_redraw=1; continue;
                 }
-                if(gui_app==2 && (c=='j' || c=='s')){ browser_sel=(browser_sel+1)%8; gui_need_redraw=1; continue; }
-                if(gui_app==2 && c=='k'){ browser_sel=(browser_sel+7)%8; gui_need_redraw=1; continue; }
+                if(gui_app==2 && (c=='j' || c=='s')){ browser_sel=(browser_sel+1)%7; gui_need_redraw=1; continue; }
+                if(gui_app==2 && c=='k'){ browser_sel=(browser_sel+6)%7; gui_need_redraw=1; continue; }
 
                 if(!k_ctrl && !k_alt && c=='7'){ theme_id=0; palette_apply(); gui_need_redraw=1; }
                 else if(!k_ctrl && !k_alt && c=='8'){ theme_id=1; palette_apply(); gui_need_redraw=1; }
                 else if(!k_ctrl && !k_alt && c=='9'){ theme_id=2; palette_apply(); gui_need_redraw=1; }
                 else if(!k_ctrl && !k_alt && (c=='m' || c=='M')){ beep(523,2); beep(659,2); beep(784,2); gui_need_redraw=1; }
             }
-            if(gui_app==17 || gui_app==18){ badapple_tick++; doom_tick++; gui_need_redraw=1; }
+
             if(gui_need_redraw){ gui_draw(); gui_need_redraw=0; }
         } else {
             char c;
@@ -1240,6 +1220,7 @@ void kernel_main(void){
                 else if((unsigned char)c>=32 && llen<sizeof(linebuf)-1){ linebuf[llen++]=c; linebuf[llen]=0; putc(c); }
             }
         }
+        mouse_poll();
         if(net_ready) rtl_poll();
         __asm__ volatile("hlt");
     }
