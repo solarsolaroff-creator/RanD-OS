@@ -172,22 +172,22 @@ static void draw_setup(void){
     rect(cx,cy,cw,ch,0x404040);
     fillrect(cx,cy,cw,54,0x6750A4);
     draw_text(cx+20,cy+18,"RanD OS Setup",0xFFFFFF,2);
-    draw_text(cx+20,cy+74,"Установка RanD OS (Raspberry Pi)",0x1D1B20,2);
+    draw_text(cx+20,cy+74,"RanD OS install (Raspberry Pi)",0x1D1B20,2);
     if(setup_stage==0){
-        draw_text(cx+20,cy+120,"Добро пожаловать!",0x1D1B20,2);
-        draw_text(cx+20,cy+160,"Это наша from-scratch система для Raspberry Pi.",0x49454F,1);
-        draw_text(cx+20,cy+180,"Нажмите Enter, чтобы начать установку.",0x49454F,1);
+        draw_text(cx+20,cy+120,"Welcome!",0x1D1B20,2);
+        draw_text(cx+20,cy+160,"This is our from-scratch OS for Raspberry Pi.",0x49454F,1);
+        draw_text(cx+20,cy+180,"Press Enter to start installation.",0x49454F,1);
         fillrect(cx+cw-180,cy+ch-50,150,34,0x6750A4);
-        draw_text(cx+cw-150,cy+ch-40,"Enter: далее",0xFFFFFF,2);
+        draw_text(cx+cw-150,cy+ch-40,"Enter: next",0xFFFFFF,2);
     } else if(setup_stage==1){
-        draw_text(cx+20,cy+120,"Создание пользователя",0x1D1B20,2);
-        draw_text(cx+20,cy+155,"Имя (ввод с UART клавиатуры):",0x49454F,1);
+        draw_text(cx+20,cy+120,"Create user",0x1D1B20,2);
+        draw_text(cx+20,cy+155,"Name (typed on UART keyboard):",0x49454F,1);
         fillrect(cx+20,cy+185,300,34,0xFFFFFF);
         rect(cx+20,cy+185,300,34,0x79747E);
         draw_text(cx+28,cy+194,setup_user,0x1D1B20,2);
-        draw_text(cx+20,cy+235,"Enter - продолжить, Backspace - стереть",0x49454F,1);
+        draw_text(cx+20,cy+235,"Enter - continue, Backspace - erase",0x49454F,1);
     } else if(setup_stage==2){
-        draw_text(cx+20,cy+130,"Установка системы...",0x1D1B20,2);
+        draw_text(cx+20,cy+130,"Installing system...",0x1D1B20,2);
         fillrect(cx+20,cy+170,cw-40,24,0xE7E0EC);
         rect(cx+20,cy+170,cw-40,24,0x79747E);
         int pw=(cw-44)*setup_progress/100;
@@ -195,10 +195,10 @@ static void draw_setup(void){
         fillrect(cx+22,cy+172,pw,20,0x6750A4);
         char buf[16]; int i=0; int v=setup_progress; if(v==0){buf[i++]='0';} else {char t[8];int j=0; while(v){t[j++]='0'+(v%10); v/=10;} while(j--) buf[i++]=t[j];} buf[i++]='%'; buf[i]=0;
         draw_text(cx+20,cy+210,buf,0x49454F,2);
-        draw_text(cx+80,cy+210,"Копирование файлов и настройка...",0x49454F,1);
+        draw_text(cx+80,cy+210,"Copying files and configuring...",0x49454F,1);
     } else {
-        draw_text(cx+20,cy+130,"Готово!",0x1D1B20,2);
-        draw_text(cx+20,cy+170,"Система установлена. Нажмите Enter.",0x49454F,1);
+        draw_text(cx+20,cy+130,"Done!",0x1D1B20,2);
+        draw_text(cx+20,cy+170,"System installed. Press Enter.",0x49454F,1);
     }
 }
 
@@ -210,7 +210,7 @@ static void draw_ui(void){
     fillrect(0,0,fb_w,70,0x203040);
     /* desktop title */
     draw_text(24,18,"RanD OS - Raspberry Pi",0xffffff,2);
-    draw_text(24,44,"С нуля (AArch64)  |  GUI + приложения",0xe8f0ff,1);
+    draw_text(24,44,"From scratch (AArch64)  |  GUI + apps",0xe8f0ff,1);
 
     /* icons */
     draw_icon(40,90,0x4a90e2,"About");
