@@ -494,7 +494,7 @@ static void run_app(const char* name){
     const char* d=f->data;
     if(streq(d,"APP:notes") || streq(name,"notes") || (slen(d)>10 && d[0]=='R'&&d[1]=='A'&&d[2]=='P'&&d[3]=='P'&&sstarts(d,"RAPP1\nname=notes"))){ puts("=== Notes ===\nЗаметка: "); struct File* nf=fs_find("note.txt"); puts(nf?nf->data:"(пусто)"); puts("\n"); }
     else if(streq(d,"APP:hello") || sstarts(d,"RAPP1\nname=hello")){ puts("Hello from RanD OS app!\n"); }
-    else if(streq(d,"APP:sysinfo") || sstarts(d,"RAPP1\nname=sysinfo")){ puts("RanD OS 3.12 (from scratch)\nCPU: "); puts(RANDOS_ARCH); puts("\nTicks: "); print_dec(ticks); puts("\nHeap used: "); print_dec((uint32_t)heap_used); puts(" bytes\n"); }
+    else if(streq(d,"APP:sysinfo") || sstarts(d,"RAPP1\nname=sysinfo")){ puts("RanD OS 3.13 (from scratch)\nCPU: "); puts(RANDOS_ARCH); puts("\nTicks: "); print_dec(ticks); puts("\nHeap used: "); print_dec((uint32_t)heap_used); puts(" bytes\n"); }
     else if(streq(d,"APP:calc") || sstarts(d,"RAPP1\nname=calc")){ puts("Calc demo: 2+2=4, 10*7=70\n"); }
     else if(sstarts(d,"RAPP1\nname=weather")){ puts("Weather: +18C cloudy (demo)\n"); }
     else if(sstarts(d,"RAPP1\nname=music")){ puts("Music app: use GUI key P for beep tune.\n"); }
@@ -535,6 +535,10 @@ static int username_len = 4;
 static int setup_done = 0;
 static int boot_stage = 0; /* 0 boot 1 installer 2 setup 3 desktop */
 static int install_progress = 0;
+/* Config sector. LBA 0 is the MBR, 1..4 the stage-2 loader, 2048+ the kernel
+   (see build/mkdisk.py), so keep the config well out of the way. */
+#define CFG_LBA 100u
+
 static int installed_to_disk = 0;
 
 static int save_config_to_disk(void){
@@ -546,11 +550,11 @@ static int save_config_to_disk(void){
     sec[18]=(uint8_t)wallpaper;
     sec[19]=(uint8_t)theme_id;
     for(int i=0;i<20 && username[i]; i++) sec[32+i]=(uint8_t)username[i];
-    return ata_write_sector(1, sec);
+    return ata_write_sector(CFG_LBA, sec);
 }
 static int load_config_from_disk(void){
     uint8_t sec[512];
-    if(ata_read_sector(1,sec)!=0) return -1;
+    if(ata_read_sector(CFG_LBA,sec)!=0) return -1;
     const char* magic="RANDOSCFG1";
     for(int i=0; magic[i]; i++) if(sec[i]!=(uint8_t)magic[i]) return -1;
     installed_to_disk = sec[16]?1:0;
@@ -653,7 +657,7 @@ static void gui_draw(){
         fillrect(70,120,180,10,8); drawrect(70,120,180,10,7);
         fillrect(72,122, (install_progress<176?install_progress:176),6,10);
         drawstr(80,140,"Booting...",7);
-        drawstr(60,170,"v3.12  |  no Linux",8);
+        drawstr(60,170,"v3.13  |  no Linux",8);
         return;
     }
     if(boot_stage==1){
@@ -675,7 +679,7 @@ static void gui_draw(){
     if(!setup_done){
         fillrect(0,0,SW,SH,1);
         fillrect(40,40,240,120,7); drawrect(40,40,240,120,0);
-        fillrect(41,41,238,16,1); drawstr(48,45,"RanD OS 3.12 Setup",15);
+        fillrect(41,41,238,16,1); drawstr(48,45,"RanD OS 3.13 Setup",15);
         drawstr(56,70,"Create user",0);
         drawstr(56,90,"Name:",0);
         fillrect(100,88,140,12,15); drawrect(100,88,140,12,0);
@@ -697,7 +701,7 @@ static void gui_draw(){
         for(int x=0;x<SW;x++) FB[y*SW+x]=c;
     }
     /* desktop title */
-    drawstr(10,10,"RanD OS 3.12",15);
+    drawstr(10,10,"RanD OS 3.13",15);
     drawstr(10,20,"From scratch desktop",7);
 
     /* icons */
@@ -731,7 +735,7 @@ static void gui_draw(){
 
     /* windows */
     if(gui_app==1){ draw_window(20,45,280,145,"Settings");
-        drawstr(30,68,"RanD OS 3.12 Settings",0);
+        drawstr(30,68,"RanD OS 3.13 Settings",0);
         drawstr(30,84,"Style (U):",0);
         drawstr(100,84, ui_style==0?"Windows":(ui_style==1?"Material You":"macOS"),1);
         drawstr(30,100,"Wallpaper (W):",0);
@@ -746,12 +750,12 @@ static void gui_draw(){
         fillrect(20,64,270,14,15); drawrect(20,64,270,14,0); drawstr(24,67,"https://randos.local/home",1);
         drawstr(24,84,"Welcome to RanD Browser",0);
         drawstr(24,100,"Home | News | Apps | About",1);
-        drawstr(24,118,"- RanD OS 3.12 desktop",0);
+        drawstr(24,118,"- RanD OS 3.13 desktop",0);
         drawstr(24,132,"- User account: ",0); drawstr(152,132,username,1);
         drawstr(24,148,"Real internet needs TCP/HTTP/DNS",4);
         drawstr(24,164,"(UI browser ready, net stack next)",8);
     } else if(gui_app==3){ draw_window(60,70,200,100,"About RanD OS");
-        drawstr(70,92,"RanD OS 3.12",0);
+        drawstr(70,92,"RanD OS 3.13",0);
         drawstr(70,106,"From scratch (no Linux)",0);
         drawstr(70,120,"Arch: ",0); drawstr(110,120,RANDOS_ARCH_SHORT,1);
         drawstr(70,134,"VGA/PS2/ATA/NET",0);
@@ -801,7 +805,7 @@ static void gui_draw(){
         drawstr(90,134,"PIT timer ticks",8);
         drawstr(90,150,"(RTC next step)",8);
     } else if(gui_app==11){ draw_window(20,45,280,145,"Help");
-        drawstr(30,68,"RanD OS 3.12 Help",0);
+        drawstr(30,68,"RanD OS 3.13 Help",0);
         drawstr(30,84,"Apps: About Settings Browser Files",0);
         drawstr(30,98,"Calc Lock Terminal Network Weather",0);
         drawstr(30,112,"Music Clock Help Store AI",0);
@@ -852,7 +856,7 @@ static void gui_draw(){
     /* start menu */
     if(start_menu){
         fillrect(2,SH-170,130,148,7); drawrect(2,SH-170,130,148,0);
-        fillrect(3,SH-169,128,16,col_task()); drawstr(8,SH-165,"RanD OS 3.12",15);
+        fillrect(3,SH-169,128,16,col_task()); drawstr(8,SH-165,"RanD OS 3.13",15);
         drawstr(10,SH-146,"About",0);
         drawstr(10,SH-134,"Settings",0);
         drawstr(10,SH-122,"Browser",0);
@@ -869,13 +873,13 @@ static void gui_draw(){
     fillrect(0,SH-22,SW,22,col_task());
     fillrect(3,SH-19,46,16,theme_id==1?7:2); drawrect(3,SH-19,46,16,15); drawstr(8,SH-15,"Start",15);
     if(gui_app>0) { fillrect(54,SH-19,70,16,7); drawrect(54,SH-19,70,16,0); drawstr(58,SH-15,"Window",0); }
-    drawstr(SW-90,SH-15,username,15); drawstr(SW-42,SH-15,"3.12",15);
+    drawstr(SW-90,SH-15,username,15); drawstr(SW-42,SH-15,"3.13",15);
 
     /* lock screen */
     if(locked){
         for(int y=0;y<SH;y++) for(int x=0;x<SW;x++) FB[y*SW+x]=(uint8_t)((x+y)%2?1:0);
         fillrect(70,60,180,80,8); drawrect(70,60,180,80,15);
-        drawstr(120,72,"RanD OS 3.12",15);
+        drawstr(120,72,"RanD OS 3.13",15);
         drawstr(110,95,"Locked",14);
         drawstr(88,118,"Enter / click to unlock",7);
     }
@@ -991,7 +995,7 @@ void irq12_handler(void){
 static char linebuf[128]; static size_t llen=0;
 static void prompt(){ setcolor(10,0); puts("randos"); setcolor(7,0); puts("> "); }
 static void cmd_help(){
-    puts("RanD OS 3.12 (from scratch) команды:\n");
+    puts("RanD OS 3.13 (from scratch) команды:\n");
     puts("  help clear about ls cat write\n");
     puts("  apps install <name> run <name>\n");
     puts("  mem        - память (heap)\n");
@@ -1002,7 +1006,7 @@ static void cmd_help(){
     puts("  drivers    - драйверы\n");
     puts("  reboot     - перезагрузка\n");
 }
-static void cmd_about(){ puts("RanD OS 3.12 - ОС с нуля (без Linux).\nЯдро: x86, GDT/IDT/PIC, VGA, PS/2 mouse, PIT, heap, ATA PIO, shell, FS, GUI.\n"); }
+static void cmd_about(){ puts("RanD OS 3.13 - ОС с нуля (без Linux).\nЯдро: x86, GDT/IDT/PIC, VGA, PS/2 mouse, PIT, heap, ATA PIO, shell, FS, GUI.\n"); }
 static void cmd_browser(){ puts("RanD Browser (local pages):\n"); struct File* p=fs_find("home.page"); if(p) puts(p->data); else puts("home.page не найден"); puts("\n"); puts("Сетевой браузер: нужен драйвер NIC + TCP/IP/DNS/HTTP.\n"); }
 static void cmd_net(){ if(!net_ready) puts("Сетевой стек: есть код (RTL8139+ARP+IPv4+ICMP), но не инициализирован.\nВведите: netinit\n"); else { puts("Сетевой стек активен: RTL8139 + Ethernet + ARP + IPv4 + ICMP echo reply.\n"); cmd_ip(); } }
 static void cmd_drivers(){ puts("Драйверы:\n [ok] VGA text / VGA mode 13h GUI\n [ok] PIC+IDT+PIT\n [ok] PS/2 keyboard+mouse\n [ok] ATA PIO (read)\n [ok] RTL8139 NIC\n [ok] ARP/IPv4/ICMP/UDP/DNS/TCP (basic)\n [ok] HTTP GET demo (httpget)\n [todo] ATA write / FS на диске\n [todo] USB/WiFi/Audio mixer\n"); }
@@ -1041,7 +1045,7 @@ static void exec_line(){
 
 void kernel_main(void){
     pic_remap(); idt_init(); setcolor(7,0); clear_scr();
-    setcolor(11,0); puts("RanD OS 3.12 (from scratch, no Linux)\n");
+    setcolor(11,0); puts("RanD OS 3.13 (from scratch, no Linux)\n");
     setcolor(7,0); puts("GDT/IDT/PIC | VGA | PS/2 | PIT | heap | ATA PIO | FS | shell | GUI\n");
     puts("Введите 'help'.\n\n");
     fs_write("readme.txt","RanD OS from scratch. help/ls/install/run/disk/mem",0);
@@ -1108,7 +1112,7 @@ void kernel_main(void){
                 else if(c=='u' || c=='U'){ ui_style=(ui_style+1)%3; beep(500,1); gui_need_redraw=1; }
                 else if(c=='w' || c=='W'){ wallpaper=(wallpaper+1)%3; beep(600,1); gui_need_redraw=1; }
                 else if(c=='l' || c=='L'){ locked=1; beep(220,2); gui_need_redraw=1; }
-                else if(c=='t' || c=='T'){ vga_set_mode3(); setcolor(7,0); clear_scr(); puts("RanD OS 3.12 shell. 'gui' чтобы вернуться в рабочий стол.\n"); prompt(); }
+                else if(c=='t' || c=='T'){ vga_set_mode3(); setcolor(7,0); clear_scr(); puts("RanD OS 3.13 shell. 'gui' чтобы вернуться в рабочий стол.\n"); prompt(); }
             }
             if(gui_need_redraw){ gui_draw(); gui_need_redraw=0; }
         } else {
