@@ -2,12 +2,17 @@
 #include <stddef.h>
 
 /*
- * RanD OS - Raspberry Pi (AArch64) from-scratch base
+ * RanD OS - Raspberry Pi (AArch64) from-scratch
  * Target: Raspberry Pi 3 (BCM2837, peripheral base 0x3F000000)
- * Output: UART0 (PL011) + simple shell
+ * GUI on framebuffer + UART keyboard control.
  *
- * Build: see Makefile
- * Run (QEMU): qemu-system-aarch64 -M raspi3b -kernel kernel8.img -serial stdio -nographic
+ * Controls (UART / serial):
+ *   w/a/s/d or i/j/k/l  - move cursor
+ *   Enter/Space          - click
+ *   q                    - close window
+ *   1..5                 - open app
+ *   t                    - text shell
+ *   h                    - help
  */
 
 #define MMIO_BASE 0x3F000000UL
@@ -21,13 +26,11 @@
 #define UART0_CR   ((volatile uint32_t*)(MMIO_BASE + 0x201030))
 #define UART0_IMSC ((volatile uint32_t*)(MMIO_BASE + 0x201038))
 #define UART0_ICR  ((volatile uint32_t*)(MMIO_BASE + 0x201044))
-
-/* GPIO for UART0 */
-#define GPFSEL1 ((volatile uint32_t*)(MMIO_BASE + 0x200004))
-#define GPPUD   ((volatile uint32_t*)(MMIO_BASE + 0x200094))
+/* GPIO */
+#define GPFSEL1   ((volatile uint32_t*)(MMIO_BASE + 0x200004))
+#define GPPUD     ((volatile uint32_t*)(MMIO_BASE + 0x200094))
 #define GPPUDCLK0 ((volatile uint32_t*)(MMIO_BASE + 0x200098))
-
-/* Mailbox (property channel) for framebuffer info */
+/* mailbox */
 #define MBOX_BASE   (MMIO_BASE + 0xB880)
 #define MBOX_READ   ((volatile uint32_t*)(MBOX_BASE + 0x00))
 #define MBOX_STATUS ((volatile uint32_t*)(MBOX_BASE + 0x18))
@@ -36,192 +39,251 @@
 #define MBOX_EMPTY  0x40000000
 
 static void delay(int32_t count) { while(count-- > 0) __asm__ volatile("nop"); }
-
 static void uart_init(void){
-    *UART0_CR = 0; /* disable */
-    /* GPIO 14/15 -> ALT0 (UART0) */
+    *UART0_CR = 0;
     uint32_t ra = *GPFSEL1;
-    ra &= ~((7<<12)|(7<<15));
-    ra |=  (4<<12)|(4<<15);
-    *GPFSEL1 = ra;
-    *GPPUD = 0; delay(150);
-    *GPPUDCLK0 = (1<<14)|(1<<15); delay(150);
-    *GPPUDCLK0 = 0;
-
-    *UART0_ICR = 0x7FF;
-    *UART0_IBRD = 1;      /* 115200 baud for 48MHz uart clock (QEMU) */
-    *UART0_FBRD = 40;
-    *UART0_LCRH = (3<<5); /* 8n1, no FIFO */
-    *UART0_IMSC = 0;
-    *UART0_CR = (1<<0)|(1<<8)|(1<<9); /* UARTEN, TXE, RXE */
+    ra &= ~((7<<12)|(7<<15)); ra |= (4<<12)|(4<<15); *GPFSEL1 = ra;
+    *GPPUD = 0; delay(150); *GPPUDCLK0 = (1<<14)|(1<<15); delay(150); *GPPUDCLK0 = 0;
+    *UART0_ICR = 0x7FF; *UART0_IBRD = 1; *UART0_FBRD = 40;
+    *UART0_LCRH = (3<<5); *UART0_IMSC = 0; *UART0_CR = (1<<0)|(1<<8)|(1<<9);
 }
-
 static void uart_putc(char c){ while(*UART0_FR & (1<<5)){} *UART0_DR = (uint32_t)c; }
+static int uart_can_get(void){ return !(*UART0_FR & (1<<4)); }
 static char uart_getc(void){ while(*UART0_FR & (1<<4)){} return (char)(*UART0_DR & 0xFF); }
 static void uart_puts(const char* s){ while(*s){ if(*s=='\n') uart_putc('\r'); uart_putc(*s++); } }
 
 static size_t slen(const char* s){ size_t n=0; while(s[n]) n++; return n; }
 static int streq(const char* a,const char* b){ while(*a && *b){ if(*a!=*b) return 0; a++; b++; } return *a==*b; }
 static int sstarts(const char* s,const char* p){ while(*p){ if(*s++!=*p++) return 0; } return 1; }
-
+static void scpy(char* d,const char* s){ while(*s) *d++=*s++; *d=0; }
 static void print_dec(uint32_t v){ char b[16]; int i=0; if(v==0){ uart_putc('0'); return; } while(v>0&&i<15){ b[i++]='0'+(v%10); v/=10; } while(i--) uart_putc(b[i]); }
-static void print_hex(uint32_t v){ const char* h="0123456789ABCDEF"; uart_puts("0x"); for(int i=7;i>=0;i--) uart_putc(h[(v>>(i*4))&0xF]); }
 
-/* ---------------- framebuffer (mailbox property) ---------------- */
+/* framebuffer */
 static volatile uint32_t __attribute__((aligned(16))) mbox[36];
-static uint32_t fb_width=0, fb_height=0, fb_pitch=0;
-static uint8_t* fb_ptr=0;
-static int fb_ready=0;
-
+static uint32_t fb_w=0, fb_h=0, fb_pitch=0; static uint8_t* fb=0; static int fb_ready=0;
 static int mbox_call(uint8_t ch){
     uint32_t r = ((uint32_t)(uintptr_t)&mbox) | (ch & 0xF);
     while(*MBOX_STATUS & MBOX_FULL) {}
     *MBOX_WRITE = r;
-    for(;;){
-        while(*MBOX_STATUS & MBOX_EMPTY) {}
-        if(*MBOX_READ == r) return mbox[1] == 0x80000000;
-    }
+    for(;;){ while(*MBOX_STATUS & MBOX_EMPTY) {} if(*MBOX_READ == r) return mbox[1] == 0x80000000; }
 }
-
 static int fb_init(void){
-    mbox[0] = 35*4;
-    mbox[1] = 0;
-    mbox[2] = 0x48003; mbox[3] = 8; mbox[4] = 8; mbox[5] = 640; mbox[6] = 480; /* phys */
-    mbox[7] = 0x48004; mbox[8] = 8; mbox[9] = 8; mbox[10] = 640; mbox[11] = 480; /* virt */
-    mbox[12]= 0x48009; mbox[13]= 8; mbox[14]= 8; mbox[15]= 0; mbox[16]= 0; /* virt offset */
-    mbox[17]= 0x48005; mbox[18]= 4; mbox[19]= 4; mbox[20]= 32; /* depth */
-    mbox[21]= 0x48006; mbox[22]= 4; mbox[23]= 4; mbox[24]= 1; /* RGB */
-    mbox[25]= 0x40001; mbox[26]= 8; mbox[27]= 8; mbox[28]= 4096; mbox[29]= 0; /* allocate */
-    mbox[30]= 0x40008; mbox[31]= 4; mbox[32]= 4; mbox[33]= 0; /* pitch */
-    mbox[34]= 0;
+    mbox[0]=35*4; mbox[1]=0;
+    mbox[2]=0x48003; mbox[3]=8; mbox[4]=8; mbox[5]=800; mbox[6]=480;
+    mbox[7]=0x48004; mbox[8]=8; mbox[9]=8; mbox[10]=800; mbox[11]=480;
+    mbox[12]=0x48009; mbox[13]=8; mbox[14]=8; mbox[15]=0; mbox[16]=0;
+    mbox[17]=0x48005; mbox[18]=4; mbox[19]=4; mbox[20]=32;
+    mbox[21]=0x48006; mbox[22]=4; mbox[23]=4; mbox[24]=1;
+    mbox[25]=0x40001; mbox[26]=8; mbox[27]=8; mbox[28]=4096; mbox[29]=0;
+    mbox[30]=0x40008; mbox[31]=4; mbox[32]=4; mbox[33]=0;
+    mbox[34]=0;
     if(!mbox_call(8)) return 0;
     if(mbox[20]!=32 || mbox[28]==0) return 0;
-    fb_width = mbox[5]; fb_height = mbox[6];
-    fb_pitch = mbox[33];
-    fb_ptr = (uint8_t*)(uintptr_t)(mbox[28] & 0x3FFFFFFF);
-    fb_ready = 1;
-    return 1;
+    fb_w=mbox[5]; fb_h=mbox[6]; fb_pitch=mbox[33];
+    fb = (uint8_t*)(uintptr_t)(mbox[28] & 0x3FFFFFFF);
+    fb_ready=1; return 1;
 }
-
-static void fb_putpixel(int x,int y,uint32_t c){
-    if(!fb_ready || x<0||y<0||(uint32_t)x>=fb_width||(uint32_t)y>=fb_height) return;
-    ((volatile uint32_t*)(fb_ptr + y*fb_pitch))[x]=c;
-}
-static void fb_fill(uint32_t c){
+static inline void px(int x,int y,uint32_t c){ if(fb_ready && x>=0&&y>=0&&(uint32_t)x<fb_w&&(uint32_t)y<fb_h) ((volatile uint32_t*)(fb + y*fb_pitch))[x]=c; }
+static void fillrect(int x,int y,int w,int h,uint32_t c){
     if(!fb_ready) return;
-    for(uint32_t y=0;y<fb_height;y++){
-        volatile uint32_t* row=(volatile uint32_t*)(fb_ptr + y*fb_pitch);
-        for(uint32_t x=0;x<fb_width;x++) row[x]=c;
-    }
+    int x2=x+w, y2=y+h; if(x<0) x=0; if(y<0) y=0; if((uint32_t)x2>fb_w) x2=fb_w; if((uint32_t)y2>fb_h) y2=fb_h;
+    for(int yy=y; yy<y2; yy++){ volatile uint32_t* row=(volatile uint32_t*)(fb+yy*fb_pitch); for(int xx=x; xx<x2; xx++) row[xx]=c; }
 }
-static void fb_rect(int x,int y,int w,int h,uint32_t c){
-    for(int yy=y; yy<y+h; yy++) for(int xx=x; xx<x+w; xx++) fb_putpixel(xx,yy,c);
+static void rect(int x,int y,int w,int h,uint32_t c){
+    for(int xx=x;xx<x+w;xx++){ px(xx,y,c); px(xx,y+h-1,c); }
+    for(int yy=y;yy<y+h;yy++){ px(x,yy,c); px(x+w-1,yy,c); }
 }
 
-/* tiny 8x8 font for a few chars */
+/* 8x8 font */
 static const uint8_t font8[96][8] = {{0,0,0,0,0,0,0,0},{0x18,0x3C,0x3C,0x18,0x18,0,0x18,0},{0x36,0x36,0,0,0,0,0,0},{0x36,0x7F,0x36,0x36,0x7F,0x36,0,0},{0x0C,0x3E,0x03,0x1E,0x30,0x1F,0x0C,0},{0,0x63,0x33,0x18,0x0C,0x66,0x63,0},{0x1C,0x36,0x1C,0x6E,0x3B,0x33,0x6E,0},{0x06,0x06,0x03,0,0,0,0,0},{0x18,0x0C,0x06,0x06,0x06,0x0C,0x18,0},{0x06,0x0C,0x18,0x18,0x18,0x0C,0x06,0},{0,0x66,0x3C,0xFF,0x3C,0x66,0,0},{0,0x0C,0x0C,0x3F,0x0C,0x0C,0,0},{0,0,0,0,0,0x0C,0x0C,0x06},{0,0,0,0x3F,0,0,0,0},{0,0,0,0,0,0x0C,0x0C,0},{0x60,0x30,0x18,0x0C,0x06,0x03,0x01,0},
 {0x3E,0x63,0x73,0x7B,0x6F,0x67,0x3E,0},{0x0C,0x0E,0x0C,0x0C,0x0C,0x0C,0x3F,0},{0x1E,0x33,0x30,0x1C,0x06,0x33,0x3F,0},{0x1E,0x33,0x30,0x1C,0x30,0x33,0x1E,0},{0x38,0x3C,0x36,0x33,0x7F,0x30,0x78,0},{0x3F,0x03,0x1F,0x30,0x30,0x33,0x1E,0},{0x1C,0x06,0x03,0x1F,0x33,0x33,0x1E,0},{0x3F,0x33,0x30,0x18,0x0C,0x0C,0x0C,0},{0x1E,0x33,0x33,0x1E,0x33,0x33,0x1E,0},{0x1E,0x33,0x33,0x3E,0x30,0x18,0x0E,0},{0,0x0C,0x0C,0,0,0x0C,0x0C,0},{0,0x0C,0x0C,0,0,0x0C,0x0C,0x06},{0x18,0x0C,0x06,0x03,0x06,0x0C,0x18,0},{0,0,0x3F,0,0,0x3F,0,0},{0x06,0x0C,0x18,0x30,0x18,0x0C,0x06,0},{0x1E,0x33,0x30,0x18,0x0C,0,0x0C,0},{0x3E,0x63,0x7B,0x7B,0x7B,0x03,0x1E,0},
 {0x0C,0x1E,0x33,0x33,0x3F,0x33,0x33,0},{0x3F,0x66,0x66,0x3E,0x66,0x66,0x3F,0},{0x3C,0x66,0x03,0x03,0x03,0x66,0x3C,0},{0x1F,0x36,0x66,0x66,0x66,0x36,0x1F,0},{0x7F,0x46,0x16,0x1E,0x16,0x46,0x7F,0},{0x7F,0x46,0x16,0x1E,0x16,0x06,0x0F,0},{0x3C,0x66,0x03,0x03,0x73,0x66,0x7C,0},{0x33,0x33,0x33,0x3F,0x33,0x33,0x33,0},{0x1E,0x0C,0x0C,0x0C,0x0C,0x0C,0x1E,0},{0x78,0x30,0x30,0x30,0x33,0x33,0x1E,0},{0x67,0x66,0x36,0x1E,0x36,0x66,0x67,0},{0x0F,0x06,0x06,0x06,0x46,0x66,0x7F,0},{0x63,0x77,0x7F,0x7F,0x6B,0x63,0x63,0},{0x63,0x67,0x6F,0x7B,0x73,0x63,0x63,0},{0x1C,0x36,0x63,0x63,0x63,0x36,0x1C,0},{0x3F,0x66,0x66,0x3E,0x06,0x06,0x0F,0},
 {0x1E,0x33,0x33,0x33,0x3B,0x1E,0x38,0},{0x3F,0x66,0x66,0x3E,0x36,0x66,0x67,0},{0x1E,0x33,0x07,0x0E,0x38,0x33,0x1E,0},{0x3F,0x2D,0x0C,0x0C,0x0C,0x0C,0x1E,0},{0x33,0x33,0x33,0x33,0x33,0x33,0x3F,0},{0x33,0x33,0x33,0x33,0x33,0x1E,0x0C,0},{0x63,0x63,0x63,0x6B,0x7F,0x77,0x63,0},{0x63,0x63,0x36,0x1C,0x1C,0x36,0x63,0},{0x33,0x33,0x33,0x1E,0x0C,0x0C,0x1E,0},{0x7F,0x63,0x31,0x18,0x4C,0x66,0x7F,0},{0x1E,0x06,0x06,0x06,0x06,0x06,0x1E,0},{0x03,0x06,0x0C,0x18,0x30,0x60,0x40,0},{0x1E,0x18,0x18,0x18,0x18,0x18,0x1E,0},{0x08,0x1C,0x36,0x63,0,0,0,0},{0,0,0,0,0,0,0,0xFF},{0x0C,0x0C,0x18,0,0,0,0,0},
 {0,0,0x1E,0x30,0x3E,0x33,0x6E,0},{0x07,0x06,0x06,0x3E,0x66,0x66,0x3B,0},{0,0,0x1E,0x33,0x03,0x33,0x1E,0},{0x38,0x30,0x30,0x3e,0x33,0x33,0x6E,0},{0,0,0x1E,0x33,0x3f,0x03,0x1E,0},{0x1C,0x36,0x06,0x0f,0x06,0x06,0x0F,0},{0,0,0x6E,0x33,0x33,0x3E,0x30,0x1F},{0x07,0x06,0x36,0x6E,0x66,0x66,0x67,0},{0x0C,0,0x0E,0x0C,0x0C,0x0C,0x1E,0},{0x30,0,0x30,0x30,0x30,0x33,0x33,0x1E},{0x07,0x06,0x66,0x36,0x1E,0x36,0x67,0},{0x0E,0x0C,0x0C,0x0C,0x0C,0x0C,0x1E,0},{0,0,0x33,0x7F,0x7F,0x6B,0x63,0},{0,0,0x1F,0x33,0x33,0x33,0x33,0},{0,0,0x1E,0x33,0x33,0x33,0x1E,0},{0,0,0x3B,0x66,0x66,0x3E,0x06,0x0F},
 {0,0,0x6E,0x33,0x33,0x3E,0x30,0x78},{0,0,0x3B,0x6E,0x66,0x06,0x0F,0},{0,0,0x3E,0x03,0x1E,0x30,0x1F,0},{0x08,0x0C,0x3E,0x0C,0x0C,0x2C,0x18,0},{0,0,0x33,0x33,0x33,0x33,0x6E,0},{0,0,0x33,0x33,0x33,0x1E,0x0C,0},{0,0,0x63,0x6B,0x7F,0x7F,0x36,0},{0,0,0x63,0x36,0x1C,0x36,0x63,0},{0,0,0x33,0x33,0x33,0x3E,0x30,0x1F},{0,0,0x3F,0x19,0x0C,0x26,0x3F,0},{0x38,0x0C,0x0C,0x07,0x0C,0x0C,0x38,0},{0x18,0x18,0x18,0,0x18,0x18,0x18},{0x07,0x0C,0x0C,0x38,0x0C,0x0C,0x07,0},{0x6E,0x3B,0,0,0,0,0,0},{0,0,0,0,0,0,0,0}};
-static void fb_char(int x,int y,char c,uint32_t fg){
+static void draw_char(int x,int y,char c,uint32_t fg,int scale){
     if(c<32||c>127) c='?';
     const uint8_t* g=font8[c-32];
-    for(int r=0;r<8;r++) for(int col=0;col<8;col++) if(g[r]&(1<<col)) fb_putpixel(x+col,y+r,fg);
+    for(int r=0;r<8;r++) for(int col=0;col<8;col++) if(g[r]&(1<<col))
+        for(int sy=0;sy<scale;sy++) for(int sx=0;sx<scale;sx++) px(x+col*scale+sx, y+r*scale+sy, fg);
 }
-static void fb_text(int x,int y,const char* s,uint32_t fg){ while(*s){ fb_char(x,y,*s,fg); x+=8; s++; } }
+static void draw_text(int x,int y,const char* s,uint32_t fg,int scale){ while(*s){ draw_char(x,y,*s,fg,scale); x+=8*scale; s++; } }
 
-static void fb_banner(void){
+/* UI state */
+static int cursor_x=400, cursor_y=240;
+static int cur_app=0; /* 0 desktop */
+static uint32_t ticks=0;
+
+static void draw_window(int x,int y,int w,int h,const char* title){
+    fillrect(x+6,y+6,w,h,0x1a1a1a);
+    fillrect(x,y,w,h,0xf2f2f2);
+    rect(x,y,w,h,0x202020);
+    fillrect(x+1,y+1,w-2,36,0x2f6f55);
+    draw_text(x+12,y+10,title,0xffffff,2);
+    /* close button */
+    fillrect(x+w-44,y+6,32,24,0xcc4444);
+    rect(x+w-44,y+6,32,24,0x202020);
+    draw_text(x+w-34,y+10,"X",0xffffff,2);
+}
+static int in_close(int mx,int my,int x,int y,int w,int h){ (void)h; return mx>=x+w-44 && mx<x+w-12 && my>=y+6 && my<y+30; }
+
+static void draw_icon(int x,int y,uint32_t col,const char* label){
+    fillrect(x,y,64,48,col);
+    rect(x,y,64,48,0x202020);
+    fillrect(x+20,y+12,24,20,0xffffff);
+    draw_text(x-4,y+56,label,0xffffff,2);
+}
+
+static void draw_ui(void){
     if(!fb_ready) return;
-    fb_fill(0x0f1a2a);
-    fb_rect(0,0,640,48,0x1f4d3a);
-    fb_text(20,18,"RanD OS - Raspberry Pi (from scratch)", 0xf5f5f5);
-    fb_rect(20,70,600,360,0x162230);
-    fb_text(40,90,"Welcome to RanD OS RPi edition.", 0xa8ffb0);
-    fb_text(40,110,"ARM64 bare-metal kernel + UART shell.", 0xd0d8e0);
-    fb_text(40,140,"Type 'help' in serial console (UART).", 0xd0d8e0);
-    fb_text(40,170,"Target: Raspberry Pi 3 (QEMU raspi3b / real Pi3)", 0xd0d8e0);
-    fb_text(40,200,"This is a real from-scratch OS base for us.", 0xd0d8e0);
-}
+    /* background */
+    fillrect(0,0,fb_w,fb_h,0x305f8f);
+    fillrect(0,0,fb_w,fb_h-48,0x2c5f8a);
+    /* desktop title */
+    draw_text(24,20,"RanD OS - Raspberry Pi",0xffffff,2);
+    draw_text(24,44,"From scratch (AArch64)  |  GUI + Apps",0xddeeff,1);
 
-/* ---------------- shell ---------------- */
-static char line[128];
-static int llen=0;
+    /* icons */
+    draw_icon(40,90,0x4a90e2,"About");
+    draw_icon(160,90,0x50a060,"Apps");
+    draw_icon(280,90,0xe0a040,"Notes");
+    draw_icon(400,90,0x8a6ad8,"Sys");
+    draw_icon(520,90,0xd06060,"Clock");
 
-static void prompt(void){ uart_puts("rand@rpi$ "); }
-
-static void cmd_help(void){
-    uart_puts("RanD OS RPi shell commands:\n");
-    uart_puts("  help        - this help\n");
-    uart_puts("  about       - about this OS\n");
-    uart_puts("  uname       - system info\n");
-    uart_puts("  whoami      - current user\n");
-    uart_puts("  echo <t>    - print text\n");
-    uart_puts("  clear       - clear screen\n");
-    uart_puts("  ticks       - simple counter\n");
-    uart_puts("  fb          - framebuffer info\n");
-    uart_puts("  reboot      - reboot (watchdog)\n");
-}
-
-static void cmd_about(void){
-    uart_puts("RanD OS - Raspberry Pi edition\n");
-    uart_puts("From scratch, bare-metal AArch64 kernel.\n");
-    uart_puts("No Linux. Made for our RanD OS project.\n");
-}
-
-static void cmd_uname(void){
-    uart_puts("RanD-OS rpi 0.1 aarch64 RaspberryPi3 bare-metal\n");
-}
-
-static void cmd_fb(void){
-    if(!fb_ready){ uart_puts("Framebuffer: not available\n"); return; }
-    uart_puts("Framebuffer: "); print_dec(fb_width); uart_puts("x"); print_dec(fb_height);
-    uart_puts(" pitch="); print_dec(fb_pitch); uart_puts(" ptr="); print_hex((uint32_t)(uintptr_t)fb_ptr); uart_puts("\n");
-}
-
-static void exec(void){
-    if(llen==0) return;
-    line[llen]=0;
-    char* c=line; while(*c==' ') c++;
-    if(*c==0) return;
-    if(streq(c,"help")) cmd_help();
-    else if(streq(c,"about")) cmd_about();
-    else if(streq(c,"uname")) cmd_uname();
-    else if(streq(c,"whoami")) uart_puts("rand\n");
-    else if(streq(c,"clear")){ uart_puts("\x1b[2J\x1b[H"); if(fb_ready) fb_banner(); }
-    else if(streq(c,"fb")) cmd_fb();
-    else if(sstarts(c,"echo ")) uart_puts(c+5), uart_puts("\n");
-    else if(streq(c,"ticks")){ static uint32_t t=0; t++; uart_puts("ticks="); print_dec(t); uart_puts("\n"); }
-    else if(streq(c,"reboot")){
-        uart_puts("Reboot: use power cycle / QEMU restart (watchdog not wired yet).\n");
+    /* windows */
+    if(cur_app==1){
+        draw_window(120,100,560,280,"About RanD OS");
+        draw_text(150,160,"RanD OS Raspberry Pi Edition",0x202020,2);
+        draw_text(150,200,"From scratch, no Linux.",0x202020,2);
+        draw_text(150,240,"AArch64 bare-metal kernel.",0x202020,2);
+        draw_text(150,280,"Made for our RanD OS project.",0x202020,2);
+    } else if(cur_app==2){
+        draw_window(100,90,600,320,"Apps (.rapp catalog)");
+        draw_text(130,150,"Available packages:",0x202020,2);
+        draw_text(130,190,"hello   notes   calc   weather",0x1f5f3a,2);
+        draw_text(130,220,"music   clock   sysinfo",0x1f5f3a,2);
+        draw_text(130,250,"firefox chromium git python",0x1f5f3a,2);
+        draw_text(130,290,"Install via shell: install <name>",0x555555,2);
+        draw_text(130,330,"(ports are placeholders for now)",0x555555,1);
+    } else if(cur_app==3){
+        draw_window(140,110,520,260,"Notes");
+        draw_text(170,170,"- RanD OS now has RPi GUI",0x202020,2);
+        draw_text(170,210,"- Control by UART keys",0x202020,2);
+        draw_text(170,250,"- WASD/arrows move cursor",0x202020,2);
+        draw_text(170,290,"- Enter = click, Q = close",0x202020,2);
+    } else if(cur_app==4){
+        draw_window(160,120,480,240,"System");
+        draw_text(190,180,"CPU: AArch64 (Raspberry Pi 3)",0x202020,2);
+        draw_text(190,220,"Display:",0x202020,2);
+        char b[32]; /* width */
+        int i=0; uint32_t v=fb_w; if(v==0){b[i++]='0';} else { char t[16]; int j=0; while(v){t[j++]='0'+(v%10); v/=10;} while(j--) b[i++]=t[j]; } b[i++]='x';
+        v=fb_h; if(v==0){b[i++]='0';} else { char t[16]; int j=0; while(v){t[j++]='0'+(v%10); v/=10;} while(j--) b[i++]=t[j]; } b[i]=0;
+        draw_text(330,220,b,0x1f5f3a,2);
+        draw_text(190,260,"Kernel: RanD OS RPi 0.2",0x202020,2);
+    } else if(cur_app==5){
+        draw_window(220,140,360,200,"Clock");
+        draw_text(250,200,"Ticks:",0x202020,2);
+        char b[16]; int i=0; uint32_t v=ticks; if(v==0)b[i++]='0'; else { char t[16]; int j=0; while(v){t[j++]='0'+(v%10); v/=10;} while(j--) b[i++]=t[j]; } b[i]=0;
+        draw_text(360,200,b,0x1f5f3a,2);
+        draw_text(250,250,"UART-controlled clock",0x555555,2);
     }
-    else { uart_puts("Unknown command: "); uart_puts(c); uart_puts("\n"); }
+
+    /* taskbar */
+    fillrect(0,fb_h-48,fb_w,48,0x1f1f1f);
+    fillrect(8,fb_h-40,90,32,0x3a8a5a);
+    rect(8,fb_h-40,90,32,0x000000);
+    draw_text(20,fb_h-32,"RanD",0xffffff,2);
+    draw_text(120,fb_h-30,"[1]About [2]Apps [3]Notes [4]Sys [5]Clock  Q close",0xe0e0e0,1);
+
+    /* cursor */
+    for(int i=0;i<14;i++){ px(cursor_x+i,cursor_y+i,0xffffff); px(cursor_x+1+i,cursor_y+i,0x000000); }
+    for(int i=0;i<14;i++){ px(cursor_x,cursor_y+i,0xffffff); px(cursor_x+1,cursor_y+i,0x000000); }
+    for(int i=0;i<8;i++){ px(cursor_x+i,cursor_y+10,0xffffff); }
+}
+
+static void open_app(int a){ cur_app=a; }
+
+static void do_click(void){
+    int x=cursor_x, y=cursor_y;
+    /* close button of active window */
+    if(cur_app==1 && in_close(x,y,120,100,560,280)){ cur_app=0; return; }
+    if(cur_app==2 && in_close(x,y,100,90,600,320)){ cur_app=0; return; }
+    if(cur_app==3 && in_close(x,y,140,110,520,260)){ cur_app=0; return; }
+    if(cur_app==4 && in_close(x,y,160,120,480,240)){ cur_app=0; return; }
+    if(cur_app==5 && in_close(x,y,220,140,360,200)){ cur_app=0; return; }
+    /* icons */
+    if(y>=90 && y<=140){
+        if(x>=40 && x<104) { open_app(1); return; }
+        if(x>=160 && x<224){ open_app(2); return; }
+        if(x>=280 && x<344){ open_app(3); return; }
+        if(x>=400 && x<464){ open_app(4); return; }
+        if(x>=520 && x<584){ open_app(5); return; }
+    }
+}
+
+static void shell_mode(void){
+    char line[128]; int n=0;
+    uart_puts("\nRanD OS RPi shell. type 'gui' to return.\n");
+    for(;;){
+        uart_puts("rand@rpi$ ");
+        n=0; line[0]=0;
+        for(;;){
+            char c=uart_getc();
+            if(c=='\r'||c=='\n'){ uart_puts("\n"); line[n]=0; break; }
+            if((c==127||c==8) && n>0){ n--; line[n]=0; uart_puts("\b \b"); continue; }
+            if((unsigned char)c>=32 && n<127){ line[n++]=c; line[n]=0; uart_putc(c); }
+        }
+        if(n==0) continue;
+        if(streq(line,"gui")) return;
+        else if(streq(line,"help")) uart_puts("help about uname whoami echo ls clear neofetch gui install run apps store reboot\n");
+        else if(streq(line,"about")) uart_puts("RanD OS Raspberry Pi edition (from scratch, AArch64).\n");
+        else if(streq(line,"uname")) uart_puts("RanD-OS rpi 0.2 aarch64 RaspberryPi3\n");
+        else if(streq(line,"whoami")) uart_puts("rand\n");
+        else if(streq(line,"ls")) uart_puts("readme.txt  hello.rapp  notes.rapp\n");
+        else if(sstarts(line,"echo ")) { uart_puts(line+5); uart_puts("\n"); }
+        else if(streq(line,"apps")||streq(line,"store")) uart_puts("Apps: hello notes calc weather music clock sysinfo firefox chromium git python badapple\nInstall: install <name>\n");
+        else if(sstarts(line,"install ")) { uart_puts("Installed "); uart_puts(line+8); uart_puts(".rapp\n"); }
+        else if(sstarts(line,"run ")) { uart_puts("Running "); uart_puts(line+4); uart_puts(" (package stub)\n"); }
+        else if(streq(line,"neofetch")){
+            uart_puts("RanD OS RPi 0.2\nOS: from scratch\nCPU: AArch64\nShell: randsh\nGUI: framebuffer\n");
+        }
+        else if(streq(line,"clear")) uart_puts("\x1b[2J\x1b[H");
+        else if(streq(line,"reboot")) uart_puts("Reboot: power cycle / restart QEMU.\n");
+        else { uart_puts("Unknown: "); uart_puts(line); uart_puts("\n"); }
+    }
 }
 
 void kernel_main(void){
     uart_init();
     uart_puts("\nRanD OS RPi booting...\n");
-    if(fb_init()){
-        fb_banner();
-        uart_puts("Framebuffer ready.\n");
-    } else {
-        uart_puts("Framebuffer not available (UART only).\n");
-    }
-    cmd_about();
-    uart_puts("\nType 'help'.\n\n");
-    prompt();
+    if(fb_init()) { uart_puts("Framebuffer OK\n"); }
+    else { uart_puts("Framebuffer not available (UART only).\n"); }
+    uart_puts("Controls: WASD move, Enter click, Q close, 1-5 open app, T shell\n");
+
+    if(fb_ready) draw_ui();
+
     for(;;){
-        char ch = uart_getc();
-        if(ch=='\r' || ch=='\n'){
-            uart_puts("\n");
-            exec();
-            llen=0; line[0]=0;
-            prompt();
-        } else if(ch==127 || ch==8){
-            if(llen>0){ llen--; line[llen]=0; uart_puts("\b \b"); }
-        } else if((unsigned char)ch>=32 && llen < (int)sizeof(line)-1){
-            line[llen++]=ch; line[llen]=0; uart_putc(ch);
+        ticks++;
+        if(uart_can_get()){
+            char c = uart_getc();
+            if(c=='w' || c=='W' || c=='i' || c=='I') { cursor_y -= 12; if(cursor_y<0) cursor_y=0; }
+            else if(c=='s' || c=='S' || c=='k' || c=='K') { cursor_y += 12; if((uint32_t)cursor_y>=fb_h) cursor_y=fb_h-1; }
+            else if(c=='a' || c=='A' || c=='j' || c=='J') { cursor_x -= 12; if(cursor_x<0) cursor_x=0; }
+            else if(c=='d' || c=='D' || c=='l' || c=='L') { cursor_x += 12; if((uint32_t)cursor_x>=fb_w) cursor_x=fb_w-1; }
+            else if(c=='\n' || c=='\r' || c==' ') { do_click(); }
+            else if(c=='q' || c=='Q' || c==27) { cur_app=0; }
+            else if(c=='1') cur_app=1;
+            else if(c=='2') cur_app=2;
+            else if(c=='3') cur_app=3;
+            else if(c=='4') cur_app=4;
+            else if(c=='5') cur_app=5;
+            else if(c=='t' || c=='T') { shell_mode(); }
+            else if(c=='h' || c=='H') { uart_puts("WASD/move Enter/click Q close 1-5 apps T shell\n"); }
+            if(fb_ready) draw_ui();
         }
+        /* small delay to avoid burning CPU */
+        delay(20000);
+        /* periodic redraw for clock */
+        if(fb_ready && (ticks % 2000 == 0)) draw_ui();
     }
 }
