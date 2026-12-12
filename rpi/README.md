@@ -8,6 +8,7 @@
 - AArch64 boot (`boot.S`)
 - UART0 shell (`rand@rpi$`)
 - Framebuffer GUI (800x480, mailbox) — рабочий стол, окно, панель, курсор
+- Обои (встроены в образ)
 - Приложения: **About, Apps, Notes, Sys, Clock**
 - Shell-команды: `help about uname whoami echo ls clear neofetch gui install run apps store reboot`
 - Каталог `.rapp` пакетов (hello/notes/calc/weather/music/clock/sysinfo/firefox/chromium/git/python/badapple) — пока заглушки/порты

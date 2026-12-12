@@ -84,6 +84,30 @@ static int fb_init(void){
     fb_ready=1; return 1;
 }
 static inline void px(int x,int y,uint32_t c){ if(fb_ready && x>=0&&y>=0&&(uint32_t)x<fb_w&&(uint32_t)y<fb_h) ((volatile uint32_t*)(fb + y*fb_pitch))[x]=c; }
+/* wallpaper embedded binary (400x240 RGB565) */
+extern unsigned char _binary_wallpaper_rgb565_start[];
+extern unsigned char _binary_wallpaper_rgb565_end[];
+
+static void draw_wallpaper(void){
+    if(!fb_ready) return;
+    const uint16_t* src = (const uint16_t*)_binary_wallpaper_rgb565_start;
+    /* scale 400x240 -> 800x480 (2x) */
+    for(int y=0;y<240;y++){
+        for(int x=0;x<400;x++){
+            uint16_t v = src[y*400 + x];
+            uint32_t r = (uint32_t)(((v >> 11) & 0x1F) << 3);
+            uint32_t gch = (uint32_t)(((v >> 5) & 0x3F) << 2);
+            uint32_t b = (uint32_t)((v & 0x1F) << 3);
+            uint32_t c = (r<<16) | (gch<<8) | b;
+            int dx=x*2, dy=y*2;
+            volatile uint32_t* row0=(volatile uint32_t*)(fb + dy*fb_pitch);
+            volatile uint32_t* row1=(volatile uint32_t*)(fb + (dy+1)*fb_pitch);
+            row0[dx]=c; row0[dx+1]=c;
+            row1[dx]=c; row1[dx+1]=c;
+        }
+    }
+}
+
 static void fillrect(int x,int y,int w,int h,uint32_t c){
     if(!fb_ready) return;
     int x2=x+w, y2=y+h; if(x<0) x=0; if(y<0) y=0; if((uint32_t)x2>fb_w) x2=fb_w; if((uint32_t)y2>fb_h) y2=fb_h;
@@ -136,12 +160,13 @@ static void draw_icon(int x,int y,uint32_t col,const char* label){
 
 static void draw_ui(void){
     if(!fb_ready) return;
-    /* background */
-    fillrect(0,0,fb_w,fb_h,0x305f8f);
-    fillrect(0,0,fb_w,fb_h-48,0x2c5f8a);
+    /* background wallpaper */
+    draw_wallpaper();
+    /* subtle top overlay for readability */
+    fillrect(0,0,fb_w,70,0x203040);
     /* desktop title */
-    draw_text(24,20,"RanD OS - Raspberry Pi",0xffffff,2);
-    draw_text(24,44,"From scratch (AArch64)  |  GUI + Apps",0xddeeff,1);
+    draw_text(24,18,"RanD OS - Raspberry Pi",0xffffff,2);
+    draw_text(24,44,"С нуля (AArch64)  |  GUI + приложения",0xe8f0ff,1);
 
     /* icons */
     draw_icon(40,90,0x4a90e2,"About");
