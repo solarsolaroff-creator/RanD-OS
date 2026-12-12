@@ -137,6 +137,10 @@ static void draw_text(int x,int y,const char* s,uint32_t fg,int scale){ while(*s
 static int cursor_x=400, cursor_y=240;
 static int cur_app=0; /* 0 desktop */
 static uint32_t ticks=0;
+static int setup_stage=0; /* 0 welcome,1 user,2 installing,3 done */
+static char setup_user[24]="user";
+static int setup_len=4;
+static int setup_progress=0;
 
 static void draw_window(int x,int y,int w,int h,const char* title){
     fillrect(x+6,y+6,w,h,0x1a1a1a);
@@ -156,6 +160,46 @@ static void draw_icon(int x,int y,uint32_t col,const char* label){
     rect(x,y,64,48,0x202020);
     fillrect(x+20,y+12,24,20,0xffffff);
     draw_text(x-4,y+56,label,0xffffff,2);
+}
+
+static void draw_setup(void){
+    if(!fb_ready) return;
+    draw_wallpaper();
+    /* center card */
+    int cw=520, ch=300, cx=(int)fb_w/2-cw/2, cy=(int)fb_h/2-ch/2;
+    fillrect(cx+6,cy+6,cw,ch,0x202020);
+    fillrect(cx,cy,cw,ch,0xF5F1FA);
+    rect(cx,cy,cw,ch,0x404040);
+    fillrect(cx,cy,cw,54,0x6750A4);
+    draw_text(cx+20,cy+18,"RanD OS Setup",0xFFFFFF,2);
+    draw_text(cx+20,cy+74,"Установка RanD OS (Raspberry Pi)",0x1D1B20,2);
+    if(setup_stage==0){
+        draw_text(cx+20,cy+120,"Добро пожаловать!",0x1D1B20,2);
+        draw_text(cx+20,cy+160,"Это наша from-scratch система для Raspberry Pi.",0x49454F,1);
+        draw_text(cx+20,cy+180,"Нажмите Enter, чтобы начать установку.",0x49454F,1);
+        fillrect(cx+cw-180,cy+ch-50,150,34,0x6750A4);
+        draw_text(cx+cw-150,cy+ch-40,"Enter: далее",0xFFFFFF,2);
+    } else if(setup_stage==1){
+        draw_text(cx+20,cy+120,"Создание пользователя",0x1D1B20,2);
+        draw_text(cx+20,cy+155,"Имя (ввод с UART клавиатуры):",0x49454F,1);
+        fillrect(cx+20,cy+185,300,34,0xFFFFFF);
+        rect(cx+20,cy+185,300,34,0x79747E);
+        draw_text(cx+28,cy+194,setup_user,0x1D1B20,2);
+        draw_text(cx+20,cy+235,"Enter - продолжить, Backspace - стереть",0x49454F,1);
+    } else if(setup_stage==2){
+        draw_text(cx+20,cy+130,"Установка системы...",0x1D1B20,2);
+        fillrect(cx+20,cy+170,cw-40,24,0xE7E0EC);
+        rect(cx+20,cy+170,cw-40,24,0x79747E);
+        int pw=(cw-44)*setup_progress/100;
+        if(pw<0) pw=0; if(pw>cw-44) pw=cw-44;
+        fillrect(cx+22,cy+172,pw,20,0x6750A4);
+        char buf[16]; int i=0; int v=setup_progress; if(v==0){buf[i++]='0';} else {char t[8];int j=0; while(v){t[j++]='0'+(v%10); v/=10;} while(j--) buf[i++]=t[j];} buf[i++]='%'; buf[i]=0;
+        draw_text(cx+20,cy+210,buf,0x49454F,2);
+        draw_text(cx+80,cy+210,"Копирование файлов и настройка...",0x49454F,1);
+    } else {
+        draw_text(cx+20,cy+130,"Готово!",0x1D1B20,2);
+        draw_text(cx+20,cy+170,"Система установлена. Нажмите Enter.",0x49454F,1);
+    }
 }
 
 static void draw_ui(void){
@@ -285,12 +329,32 @@ void kernel_main(void){
     else { uart_puts("Framebuffer not available (UART only).\n"); }
     uart_puts("Controls: WASD move, Enter click, Q close, 1-5 open app, T shell\n");
 
-    if(fb_ready) draw_ui();
+    if(fb_ready) draw_setup();
 
     for(;;){
         ticks++;
+        if(setup_stage==2){
+            setup_progress += 2;
+            if(setup_progress >= 100){ setup_progress=100; setup_stage=3; }
+            if(fb_ready) draw_setup();
+            delay(80000);
+            continue;
+        }
         if(uart_can_get()){
             char c = uart_getc();
+            if(setup_stage < 4){
+                if(setup_stage==0){
+                    if(c=='\n' || c=='\r' || c==' ') { setup_stage=1; }
+                } else if(setup_stage==1){
+                    if(c=='\n' || c=='\r'){ setup_stage=2; setup_progress=0; }
+                    else if((c==127||c==8) && setup_len>0){ setup_len--; setup_user[setup_len]=0; }
+                    else if((unsigned char)c>=32 && c!=' ' && setup_len < 20){ setup_user[setup_len++]=c; setup_user[setup_len]=0; }
+                } else if(setup_stage==3){
+                    if(c=='\n' || c=='\r' || c==' '){ setup_stage=4; if(fb_ready) draw_ui(); continue; }
+                }
+                if(fb_ready) { if(setup_stage<4) draw_setup(); else draw_ui(); }
+                continue;
+            }
             if(c=='w' || c=='W' || c=='i' || c=='I') { cursor_y -= 12; if(cursor_y<0) cursor_y=0; }
             else if(c=='s' || c=='S' || c=='k' || c=='K') { cursor_y += 12; if((uint32_t)cursor_y>=fb_h) cursor_y=fb_h-1; }
             else if(c=='a' || c=='A' || c=='j' || c=='J') { cursor_x -= 12; if(cursor_x<0) cursor_x=0; }
@@ -309,6 +373,6 @@ void kernel_main(void){
         /* small delay to avoid burning CPU */
         delay(20000);
         /* periodic redraw for clock */
-        if(fb_ready && (ticks % 2000 == 0)) draw_ui();
+        if(fb_ready && (ticks % 2000 == 0)) { if(setup_stage>=4) draw_ui(); else draw_setup(); }
     }
 }
